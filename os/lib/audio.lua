@@ -141,6 +141,10 @@ end
 local Stream = {}
 Stream.__index = Stream
 
+local function playbackTime()
+    return os.epoch("utc") / 1000
+end
+
 -- Um fluxo de audio para UM alto-falante.
 --
 -- Nao tem laco por dentro de proposito. Processo do Mosaic e corrotina cooperativa: um
@@ -167,7 +171,8 @@ function audio.stream(spk, opts)
         injected = opts.decoder ~= nil,
         err = (not dec) and (err or "sem decodificador") or nil,
         pending = nil,      -- buffer decodificado que o alto-falante recusou
-        samples = 0,        -- total ja aceito, para o app mostrar o tempo
+        samples = 0,        -- total aceito pelo alto-falante
+        playUntil = nil,    -- quando o ultimo trecho aceito deve terminar de tocar
         volume = opts.volume,
     }, Stream)
 end
@@ -190,6 +195,8 @@ function Stream:retry()
     local ok, accepted = pcall(self.spk.p.playAudio, self.pending, vol)
     if not ok then self.err = tostring(accepted) return false end
     if not accepted then return false end
+    local now = playbackTime()
+    self.playUntil = math.max(self.playUntil or now, now) + #self.pending / audio.RATE
     self.samples = self.samples + #self.pending
     self.pending = nil
     return true
@@ -218,13 +225,66 @@ end
 function Stream:stop()
     self.pending = nil
     self.samples = 0
+    self.playUntil = nil
+    self.pausedAt = nil
     if self.spk then pcall(self.spk.p.stop) end
     -- Decodificador injetado (teste) fica: trocar por um da ROM mataria o fluxo falso.
     if not self.injected then self.decode = audio.decoder() end
 end
 
--- Segundos ja tocados, para a barra de progresso.
-function Stream:seconds() return self.samples / audio.RATE end
+function Stream:pause()
+    if self.pausedAt then return end
+    local p = self.spk and self.spk.p
+    if p and p.speakerResume and pcall(p.speakerPause) then
+        self.pausedAt = playbackTime()
+    else
+        self:stop()
+    end
+end
+
+function Stream:resume()
+    if not self.pausedAt then return true end
+    if not pcall(self.spk.p.speakerResume) then return false end
+    if self.playUntil then
+        self.playUntil = self.playUntil + (playbackTime() - self.pausedAt)
+    end
+    self.pausedAt = nil
+    return true
+end
+
+-- Tanto playAudio quanto o contador do HQ Speakers podem incluir som ainda em buffer.
+-- Estima o tempo ouvido a 48 kHz e congela quando falta audio para tocar.
+function Stream:bufferedSeconds()
+    if not self.playUntil then return 0 end
+    return math.max(0, self.playUntil - (self.pausedAt or playbackTime()))
+end
+
+function Stream:seconds()
+    return math.max(0, self.samples / audio.RATE - self:bufferedSeconds())
+end
+
+-- Tamanho da fila interna de speakers de mod (nil no speaker vanilla do CC:T).
+function Stream:queueSize()
+    local p = self.spk and self.spk.p
+    if p and type(p.speakerQueueSize) == "function" then
+        local ok, q = pcall(p.speakerQueueSize)
+        if ok and type(q) == "number" then return q end
+    end
+    return nil
+end
+
+-- A fila no servidor pode esvaziar enquanto ainda ha som no cliente do Minecraft.
+function Stream:drained()
+    if self.pending or self:bufferedSeconds() > 0 or (self:queueSize() or 0) > 0 then
+        return false
+    end
+    local p = self.spk and self.spk.p
+    if p and type(p.speakerIsPlaying) == "function" then
+        local ok, pl = pcall(p.speakerIsPlaying)
+        if ok and pl == true then return false end
+    end
+    return true
+end
 
 -- ---------------------------------------------------------------- self-check
 

@@ -16,6 +16,8 @@ local log = mosaic.lib("log").open("musica")
 -- pedido HTTP ir e voltar - o suficiente numa rede caseira, sem gastar memoria a toa.
 local PREFETCH = 2
 local BATIDA = 1
+-- Permite um bloco inteiro tocar enquanto o proximo segue para o cliente do jogo.
+local BUFFER_SECONDS = audio.MAX_SAMPLES / audio.RATE + 0.1
 
 local fila = {}                 -- { { id, titulo, autor, duracao, blocos } }
 local atual = 0                 -- indice na fila, 0 = nada
@@ -58,8 +60,9 @@ end
 
 -- ---------------------------------------------------------------- reproducao
 
-local function paraFluxo()
-    if st then st:stop() end
+local function paraFluxo(drenou)
+    -- No fim natural, o cliente do Minecraft pode ainda ter audio em seu proprio buffer.
+    if st and not drenou then st:stop() end
     st = nil
     buffer = {}
     pedindoAudio = nil
@@ -67,8 +70,8 @@ local function paraFluxo()
     tentativas = 0
 end
 
-local function comecaFaixa(i)
-    paraFluxo()
+local function comecaFaixa(i, drenou)
+    paraFluxo(drenou)
     atual = i or 0
     local f = fila[atual]
     if not f then tocando = false publica() return end
@@ -116,20 +119,19 @@ end
 
 local function alimenta()
     if not st or not tocando then return end
+    if st:bufferedSeconds() > BUFFER_SECONDS or (st:queueSize() or 0) >= 2 then return end
     if st.pending then st:retry() return end
     local pedaco = table.remove(buffer, 1)
     if pedaco then st:offer(pedaco) end
 end
 
--- A faixa acabou quando nao ha mais o que pedir, nem o que empurrar, nem nada preso.
 local function acabou()
     local f = fila[atual]
-    if not f then return false end
-    return proximoBloco > (f.blocos or 0) and #buffer == 0 and st and not st.pending
+    return tocando and f and proximoBloco > f.blocos and #buffer == 0 and st and st:drained()
 end
 
-local function proxima()
-    if atual < #fila then comecaFaixa(atual + 1) else paraFluxo() tocando = false atual = 0 publica() end
+local function proxima(drenou)
+    if atual < #fila then comecaFaixa(atual + 1, drenou) else paraFluxo(drenou) tocando = false atual = 0 publica() end
 end
 
 -- ---------------------------------------------------------------- fila
@@ -166,9 +168,11 @@ local function trataMeta(corpo)
         publica()
         return
     end
+    local bytes = tonumber(doc.bytes) or 0
     fila[#fila + 1] = {
         id = doc.id, titulo = doc.titulo or "sem titulo", autor = doc.autor or "",
-        duracao = tonumber(doc.duracao) or 0, blocos = tonumber(doc.blocos) or 0,
+        duracao = bytes > 0 and bytes * 8 / audio.RATE or (tonumber(doc.duracao) or 0),
+        blocos = tonumber(doc.blocos) or 0,
     }
     log:info("na fila: " .. tostring(doc.titulo))
     termoPendente, preparando, ultimoErro = nil, nil, nil
@@ -186,11 +190,18 @@ local function comando(cmd, arg)
     elseif cmd == "play" then
         if #fila == 0 then return end
         if atual == 0 then comecaFaixa(1)
-        elseif not tocando then tocando = true publica() alimenta() pedeBloco() end
+        elseif not tocando and st and st:ok() and st:resume() then
+            tocando = true
+            publica()
+            alimenta()
+            pedeBloco()
+        end
     elseif cmd == "pause" then
-        tocando = false
-        if st then st:stop() end
-        publica()
+        if tocando then
+            tocando = false
+            if st then st:pause() end
+            publica()
+        end
     elseif cmd == "play_index" then
         local i = tonumber(arg)
         if i and fila[i] then comecaFaixa(i) end
@@ -234,7 +245,7 @@ while true do
         if st and st:owns(ev[2]) then
             alimenta()
             pedeBloco()
-            if acabou() then proxima() end
+            if acabou() then proxima(true) end
         end
 
     elseif nome == "http_success" and ev[2] == pedindoAudio then
@@ -297,7 +308,7 @@ while true do
         if tocando then
             alimenta()
             pedeBloco()
-            if acabou() then proxima() end
+            if acabou() then proxima(true) end
         end
         -- Continua perguntando enquanto o relay prepara.
         if termoPendente and not pedindoMeta then pedeMeta(termoPendente) end

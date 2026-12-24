@@ -836,6 +836,87 @@ check(mosaic.musicStatus().erro ~= nil, "sem relay, o servico deveria reclamar")
 
 proc.kill(md) pump()
 
+-- O HQ Speakers pode esvaziar a fila do servidor enquanto o cliente ainda toca.
+do
+    local oldEpoch, oldDecoder = os.epoch, audioLib.decoder
+    local now = 0
+    os.epoch = function(zone)
+        if zone == "utc" then return now * 1000 end
+        return oldEpoch(zone)
+    end
+    if not oldDecoder() then
+        audioLib.decoder = function()
+            return function(chunk)
+                local pcm = {}
+                for i = 1, #chunk * 8 do pcm[i] = 0 end
+                return pcm
+            end
+        end
+    end
+
+    local before, stopped = spk.amostras, spk.parou
+    local speakerBusy, paused = false, false
+    spk.speakerQueueSize = function() return 0 end
+    spk.speakerIsPlaying = function() return speakerBusy end
+    spk.speakerElapsedSamples = function() return spk.amostras - before end
+    spk.speakerPause = function() paused = true end
+    spk.speakerResume = function() paused = false end
+
+    local chunk = string.rep("\170", audioLib.CHUNK)
+    local tail = string.rep("\170", 3000)
+    local samples = (2 * #chunk + #tail) * 8
+    local duration = samples / audioLib.RATE
+    settings.set("mosaic.relay.url", "ws://1.2.3.4:8765/ws/computer")
+    fh.responde("/api/musica", '{"id":"abc0000000000002","duracao":1,"bytes":35768,"blocos":3}')
+    fh.responde("/api/audio/abc0000000000002/", function(url)
+        return url:sub(-2) == "/3" and tail or chunk
+    end)
+    md = proc.daemon("musicd", "/os/net/musicd.lua")
+    pump()
+    os.queueEvent("mosaic:music_cmd", "add", "teste de reproducao")
+    check(aguarda(function() return spk.amostras - before >= 2 * audioLib.MAX_SAMPLES end, 40),
+        "o player nao preencheu o buffer de reproducao")
+    pump() pump()
+    local music = mosaic.musicStatus()
+    check(music.faixa and music.faixa.duracao == duration, "duracao deve vir dos bytes DFPWM")
+    check(spk.amostras - before == 2 * audioLib.MAX_SAMPLES, "o player enfileirou audio demais")
+    check(music.segundos < 0.001, "a barra adiantou ao enfileirar audio")
+
+    now = 3
+    os.queueEvent("speaker_audio_empty", "speaker_0")
+    pump()
+    music = mosaic.musicStatus()
+    check(spk.amostras - before == samples, "ultimo bloco nao chegou ao alto-falante")
+    check(music.tocando and math.abs(music.segundos - 3) < 0.001 and spk.parou == stopped,
+        "fila vazia no servidor adiantou a barra ou cortou o final")
+
+    os.queueEvent("mosaic:music_cmd", "pause")
+    pump()
+    now = 13
+    music = mosaic.musicStatus()
+    check(paused and not music.tocando and math.abs(music.segundos - 3) < 0.001,
+        "a pausa do HQ Speakers deve congelar a barra e preservar o buffer")
+    os.queueEvent("mosaic:music_cmd", "play")
+    pump()
+    check(not paused and mosaic.musicStatus().tocando, "a reproducao nao retomou o buffer apos a pausa")
+
+    now = 10 + duration + 0.1
+    speakerBusy = true
+    os.queueEvent("speaker_audio_empty", "speaker_0")
+    pump()
+    check(mosaic.musicStatus().tocando, "a faixa acabou com o alto-falante ainda ocupado")
+    speakerBusy = false
+    os.queueEvent("speaker_audio_empty", "speaker_0")
+    pump()
+    check(not mosaic.musicStatus().tocando and spk.parou == stopped,
+        "o fim natural deve encerrar a faixa sem mandar speaker.stop")
+
+    proc.kill(md) pump()
+    spk.speakerQueueSize, spk.speakerIsPlaying, spk.speakerElapsedSamples = nil, nil, nil
+    spk.speakerPause, spk.speakerResume = nil, nil
+    os.epoch, audioLib.decoder = oldEpoch, oldDecoder
+end
+
 -- Resultado
 term.redirect(term.native())
 term.setBackgroundColor(colors.black)

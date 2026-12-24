@@ -3,6 +3,9 @@
 // o mesmo protocolo do os/net/relay.lua, e exercita a API HTTP de ponta a ponta.
 'use strict';
 const { spawn } = require('child_process');
+const { createHash } = require('crypto');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const WebSocket = require('../relay/node_modules/ws');
 
@@ -12,7 +15,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const relayPath = path.join(__dirname, '..', 'relay', 'relay.js');
 
 let failures = 0, passed = 0;
-const w = (s) => require('fs').writeSync(1, s + '\n');
+const w = (s) => fs.writeSync(1, s + '\n');
 function check(cond, msg) {
   if (cond) passed++;
   else { failures++; w(' - ' + msg); }
@@ -51,12 +54,32 @@ function fakeComputer(id) {
 }
 
 (async () => {
-  const relay = spawn('node', [relayPath], { env: { ...process.env, PORT: String(PORT), TOKEN }, stdio: 'ignore' });
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'mosaic-relay-test-'));
+  const musica = 'musica de teste';
+  const id = createHash('sha1').update('ytsearch1:' + musica).digest('hex').slice(0, 16);
+  const audioPath = path.join(cache, id + '.dfpwm');
+  const metaPath = path.join(cache, id + '.json');
+  const bytes = 16 * 1024 + 100;
+  fs.writeFileSync(audioPath, Buffer.alloc(bytes, 0xaa));
+  fs.writeFileSync(metaPath, JSON.stringify({ id, titulo: musica, duracao: 40, bytes: 0, blocos: 1 }));
+  const relay = spawn('node', [relayPath], {
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), TOKEN, MOSAIC_CACHE: cache },
+    stdio: 'ignore',
+  });
   try {
     await sleep(900);
 
     const ping = await api('/ping');
     check(ping.status === 200 && ping.body.ok === true, 'ping do relay falhou');
+
+    const meta = await api('/musica?q=' + encodeURIComponent(musica));
+    check(meta.status === 200 && meta.body.estado === 'pronto', 'musica em cache nao ficou pronta');
+    check(meta.body?.duracao === bytes / 6000 && meta.body.bytes === bytes && meta.body.blocos === 2,
+      'duracao e blocos da musica devem vir do DFPWM em cache');
+
+    const ultimo = await fetch(`${BASE}/api/audio/${id}/2`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    check(ultimo.status === 200 && Buffer.from(await ultimo.arrayBuffer()).equals(Buffer.alloc(100, 0xaa)),
+      'o ultimo bloco deve trazer somente os bytes que restaram');
 
     const noAuth = await fetch(BASE + '/api/computers');
     check(noAuth.status === 401, 'API aceitou requisicao sem token');
@@ -120,6 +143,9 @@ function fakeComputer(id) {
     w(' - excecao: ' + err.message);
   } finally {
     relay.kill();
+    fs.unlinkSync(audioPath);
+    fs.unlinkSync(metaPath);
+    fs.rmdirSync(cache);
   }
 
   w(`Relay integracao: ${passed} ok, ${failures} falhas`);

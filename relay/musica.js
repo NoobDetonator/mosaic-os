@@ -106,13 +106,16 @@ function alvoDe(q) {
 // devolve a musica.
 const trabalhos = new Map();
 
+function dadosAudio(bytes) {
+  // A duracao do video pode divergir da faixa que o ffmpeg escreveu.
+  return { bytes, duracao: bytes * 8 / TAXA, blocos: Math.ceil(bytes / BLOCO) };
+}
+
 function metaPronta(id) {
   if (!fs.existsSync(arquivoDe(id)) || !fs.existsSync(metaDe(id))) return null;
   try {
     const meta = JSON.parse(fs.readFileSync(metaDe(id), 'utf8'));
-    meta.blocos = Math.ceil(fs.statSync(arquivoDe(id)).size / BLOCO);
-    meta.estado = 'pronto';
-    return meta;
+    return { ...meta, ...dadosAudio(fs.statSync(arquivoDe(id)).size), estado: 'pronto' };
   } catch (_) { return null; }
 }
 
@@ -200,18 +203,13 @@ async function prepara(id, alvo) {
     id,
     titulo: job.titulo || 'sem titulo',
     autor: String(info.uploader || info.channel || '').slice(0, 80),
-    duracao: duracao || Math.round((tamanho * 8) / TAXA),
-    bytes: tamanho,
-    blocos: Math.ceil(tamanho / BLOCO),
+    ...dadosAudio(tamanho),
   };
   fs.writeFileSync(metaDe(id), JSON.stringify(meta));
   job.estado = 'pronto';
 }
 
 async function resolve(q) {
-  const d = await dependencias();
-  if (!d.ok) return erroDeps(d);
-
   const alvo = alvoDe(q);
   if (!alvo) return { erro: 'pedido vazio' };
   const id = idDe(alvo);
@@ -219,6 +217,9 @@ async function resolve(q) {
   // Ja convertido antes: nao paga download nem conversao de novo.
   const pronta = metaPronta(id);
   if (pronta) { trabalhos.delete(id); return pronta; }
+
+  const d = await dependencias();
+  if (!d.ok) return erroDeps(d);
 
   const job = trabalhos.get(id);
   if (job) {

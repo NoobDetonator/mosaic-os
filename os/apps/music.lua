@@ -82,9 +82,11 @@ local function atualiza()
     autor.text = faixa and faixa.autor or ""
 
     local dur = (faixa and faixa.duracao or 0)
-    barraTempo.max = math.max(1, dur)
-    barraTempo.value = math.min(s.segundos or 0, barraTempo.max)
-    relogio.text = faixa and (tempo(s.segundos) .. "/" .. tempo(dur)) or ""
+    local elapsed = s.segundos or 0
+    if dur > 0 then elapsed = math.min(elapsed, dur) end
+    barraTempo.max = dur > 0 and dur or 1
+    barraTempo.value = dur > 0 and elapsed or 0
+    relogio.text = faixa and (tempo(elapsed) .. "/" .. tempo(dur)) or ""
 
     -- Um recado so', e o mais urgente primeiro: sem isto a pessoa fica olhando uma tela
     -- parada sem saber se o problema e' o relay, o alto-falante ou a musica.

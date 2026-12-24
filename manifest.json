@@ -64,8 +64,8 @@
     },
     {
       "path": "os/apps/music.lua",
-      "sha1": "89908c0fef0f77b8e6d3a242568ed49a65f7b9b2",
-      "size": 5053
+      "sha1": "05a1777a3c90245424945b9efe59f11b27efc8f4",
+      "size": 5130
     },
     {
       "path": "os/apps/netcenter.lua",
@@ -247,8 +247,8 @@
     },
     {
       "path": "os/lib/audio.lua",
-      "sha1": "09694494d3df74171d529d15c66072faaae32355",
-      "size": 12603
+      "sha1": "151414721e2556e381047c9559e88297128c41c1",
+      "size": 14535
     },
     {
       "path": "os/lib/chart.lua",
@@ -387,8 +387,8 @@
     },
     {
       "path": "os/net/musicd.lua",
-      "sha1": "e25baa271c109f5adf5cf57088597eead0f5ff01",
-      "size": 11574
+      "sha1": "3fb72ec188bf651293d9fa7c362aefda971fa94f",
+      "size": 12082
     },
     {
       "path": "os/net/netd.lua",
