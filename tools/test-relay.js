@@ -61,7 +61,9 @@ function fakeComputer(id) {
   const metaPath = path.join(cache, id + '.json');
   const bytes = 16 * 1024 + 100;
   fs.writeFileSync(audioPath, Buffer.alloc(bytes, 0xaa));
-  fs.writeFileSync(metaPath, JSON.stringify({ id, titulo: musica, duracao: 40, bytes: 0, blocos: 1 }));
+  fs.writeFileSync(metaPath, JSON.stringify({
+    id, titulo: 'Faixa acústica (ao vivo)', autor: 'Banda de teste', duracao: 40, bytes: 0, blocos: 1,
+  }));
   const relay = spawn('node', [relayPath], {
     env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), TOKEN, MOSAIC_CACHE: cache },
     stdio: 'ignore',
@@ -76,6 +78,10 @@ function fakeComputer(id) {
     check(meta.status === 200 && meta.body.estado === 'pronto', 'musica em cache nao ficou pronta');
     check(meta.body?.duracao === bytes / 6000 && meta.body.bytes === bytes && meta.body.blocos === 2,
       'duracao e blocos da musica devem vir do DFPWM em cache');
+
+    const porTitulo = await api('/musica?q=' + encodeURIComponent('FAIXA ACUSTICA banda'));
+    check(porTitulo.status === 200 && porTitulo.body?.id === id && porTitulo.body.estado === 'pronto',
+      'buscar por titulo e artista deve reutilizar o audio em cache');
 
     const ultimo = await fetch(`${BASE}/api/audio/${id}/2`, { headers: { Authorization: `Bearer ${TOKEN}` } });
     check(ultimo.status === 200 && Buffer.from(await ultimo.arrayBuffer()).equals(Buffer.alloc(100, 0xaa)),

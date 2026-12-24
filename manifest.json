@@ -387,8 +387,8 @@
     },
     {
       "path": "os/net/musicd.lua",
-      "sha1": "3fb72ec188bf651293d9fa7c362aefda971fa94f",
-      "size": 12082
+      "sha1": "1f4f4fd441e41b909b80bc8025e708c4d6706796",
+      "size": 12309
     },
     {
       "path": "os/net/netd.lua",

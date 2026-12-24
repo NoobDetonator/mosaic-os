@@ -734,7 +734,7 @@ check(sMus.preparando == "baixando", "o estado de preparo nao chegou: " .. tostr
 check(sMus.termo == "Sweden", "o titulo em preparo nao chegou: " .. tostring(sMus.termo))
 
 -- Ficou pronta: entra na fila. Dois blocos, para dar para ver o fim chegar.
-fh.responde("/api/musica",
+fh.responde("/api/musica?q=sweden",
     '{"id":"abc0000000000001","titulo":"Sweden","autor":"C418","duracao":5,"blocos":2}')
 -- Sem mandar "add" de novo: o servico continua perguntando sozinho enquanto o relay prepara,
 -- e e' isso que se quer cobrar aqui. Mandar de novo punha a mesma musica duas vezes na fila,

@@ -28,6 +28,7 @@ local buffer = {}               -- pedacos crus ja baixados, esperando o alto-fa
 local pedindoAudio              -- url do pedaco em voo
 local pedindoMeta               -- url da resolucao em voo
 local termoPendente             -- o que o usuario pediu e ainda esta sendo preparado
+local tituloPendente            -- titulo devolvido pelo relay, so para exibir
 local preparando                -- texto do estado ("buscando", "convertendo"...)
 local tentativas = 0
 local ultimoErro
@@ -40,7 +41,7 @@ local function publica()
     estado.faixa = fila[atual]
     estado.fila = fila
     estado.preparando = preparando
-    estado.termo = termoPendente
+    estado.termo = tituloPendente or termoPendente
     estado.erro = ultimoErro
     os.queueEvent("mosaic:music_state")
 end
@@ -136,11 +137,21 @@ end
 
 -- ---------------------------------------------------------------- fila
 
+local function limpaPreparo()
+    termoPendente, tituloPendente, preparando = nil, nil, nil
+end
+
 local function pedeMeta(termo)
     local url, headers = httpx.gatewayUrl("/api/musica", { q = termo })
-    if not url then ultimoErro = "relay nao configurado" publica() return end
+    if not url then
+        limpaPreparo()
+        ultimoErro = "relay nao configurado"
+        publica()
+        return
+    end
+    if not termoPendente then ultimoErro = nil end
     termoPendente = termo
-    preparando = "pedindo"
+    preparando = preparando or "pedindo"
     pedindoMeta = url
     httpx.requestAsync(url, nil, headers)
     publica()
@@ -150,13 +161,13 @@ local function trataMeta(corpo)
     local ok, doc = pcall(textutils.unserialiseJSON, corpo)
     if not ok or type(doc) ~= "table" then
         ultimoErro = "resposta do relay nao e JSON"
-        termoPendente, preparando = nil, nil
+        limpaPreparo()
         publica()
         return
     end
     if doc.erro then
         ultimoErro = doc.erro
-        termoPendente, preparando = nil, nil
+        limpaPreparo()
         publica()
         return
     end
@@ -164,7 +175,7 @@ local function trataMeta(corpo)
     -- leva de 20 a 60 s, e uma requisicao do CC morre em 30 - por isso o relay nao espera.
     if doc.espere then
         preparando = doc.estado or "preparando"
-        if doc.titulo and doc.titulo ~= "" then termoPendente = doc.titulo end
+        if doc.titulo and doc.titulo ~= "" then tituloPendente = doc.titulo end
         publica()
         return
     end
@@ -175,7 +186,8 @@ local function trataMeta(corpo)
         blocos = tonumber(doc.blocos) or 0,
     }
     log:info("na fila: " .. tostring(doc.titulo))
-    termoPendente, preparando, ultimoErro = nil, nil, nil
+    limpaPreparo()
+    ultimoErro = nil
     if not tocando then comecaFaixa(#fila) else publica() end
 end
 
@@ -293,7 +305,7 @@ while true do
         local ok, doc = pcall(textutils.unserialiseJSON, corpo or "")
         ultimoErro = (ok and type(doc) == "table" and doc.erro)
             or ("o relay nao respondeu: " .. tostring(ev[3]))
-        termoPendente, preparando = nil, nil
+        limpaPreparo()
         publica()
 
     elseif nome == "timer" and ev[2] == batida then

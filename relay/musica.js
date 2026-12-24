@@ -17,6 +17,8 @@ const CACHE_DIR = process.env.MOSAIC_CACHE || path.join(__dirname, 'cache');
 const BLOCO = 16 * 1024;
 const TAXA = 48000;
 const MAX_SEGUNDOS = parseInt(process.env.MOSAIC_MAX_SEGUNDOS || '1800', 10);
+const YOUTUBE_LOGIN = /sign in to confirm|login required/i;
+const BUSCA_YOUTUBE = 'ytsearch1:';
 
 // yt-dlp e ffmpeg sao programas de fora, e podem simplesmente nao estar instalados. O relay
 // nao morre por isso: as outras rotas continuam de pe' e esta aqui diz o que falta.
@@ -90,12 +92,19 @@ function corre(cmd, args, opts) {
   });
 }
 
+function erroYtDlp(acao, erro) {
+  if (YOUTUBE_LOGIN.test(erro.message)) {
+    return 'YouTube exige login para este video.';
+  }
+  return 'yt-dlp ' + acao + ': ' + erro.message;
+}
+
 // Aceita link ou termo de busca. `ytsearch1:` faz o yt-dlp buscar e pegar o primeiro, que e'
 // o que um bot de musica faz quando voce digita o nome em vez de colar o endereco.
 function alvoDe(q) {
   const t = String(q || '').trim();
   if (!t) return null;
-  return /^https?:\/\//i.test(t) ? t : 'ytsearch1:' + t;
+  return /^https?:\/\//i.test(t) ? t : BUSCA_YOUTUBE + t;
 }
 
 // Trabalhos em andamento: id -> { estado, titulo, erro }.
@@ -115,8 +124,44 @@ function metaPronta(id) {
   if (!fs.existsSync(arquivoDe(id)) || !fs.existsSync(metaDe(id))) return null;
   try {
     const meta = JSON.parse(fs.readFileSync(metaDe(id), 'utf8'));
-    return { ...meta, ...dadosAudio(fs.statSync(arquivoDe(id)).size), estado: 'pronto' };
+    return { ...meta, id, ...dadosAudio(fs.statSync(arquivoDe(id)).size), estado: 'pronto' };
   } catch (_) { return null; }
+}
+
+function palavras(texto) {
+  return String(texto || '').normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
+    .match(/[\p{L}\p{N}]+/gu) || [];
+}
+
+function procuraCache(termo, apenasTitulo = false) {
+  const consulta = palavras(termo);
+  if (!consulta.length || !fs.existsSync(CACHE_DIR)) return null;
+  const nome = consulta.join(' ');
+  const exatos = new Map();
+  const parciais = new Map();
+  for (const arquivo of fs.readdirSync(CACHE_DIR)) {
+    if (!/^[0-9a-f]{16}\.json$/.test(arquivo)) continue;
+    const faixa = metaPronta(arquivo.slice(0, -5));
+    if (!faixa || faixa.bytes === 0) continue;
+    const titulo = palavras(faixa.titulo);
+    const autor = palavras(faixa.autor);
+    const chave = titulo.join(' ') + '/' + autor.join(' ');
+    if (titulo.join(' ') === nome) {
+      exatos.set(chave, faixa);
+    } else if (!apenasTitulo && consulta.some((p) => titulo.includes(p))) {
+      const todas = new Set([...titulo, ...autor]);
+      if (consulta.every((p) => todas.has(p))) parciais.set(chave, faixa);
+    }
+  }
+  const candidatos = exatos.size ? exatos : parciais;
+  return candidatos.size === 1 ? candidatos.values().next().value : null;
+}
+
+async function buscaTitulo(alvo) {
+  const json = await corre('yt-dlp', ['--ignore-config', '--flat-playlist', '--simulate',
+    '--skip-download', '--dump-single-json', '--socket-timeout', '8', '--retries', '0', alvo]);
+  const titulo = JSON.parse(json).entries?.[0]?.title;
+  return typeof titulo === 'string' ? titulo.trim().slice(0, 120) : '';
 }
 
 // Acha o arquivo que o yt-dlp acabou de gravar. O nome traz a extensao do formato que ele
@@ -140,9 +185,29 @@ async function prepara(id, alvo) {
     const bruto = await corre('yt-dlp',
       ['--dump-single-json', '--no-playlist', '--no-warnings', ...ARGS_JS, alvo]);
     info = JSON.parse(bruto);
-    if (info.entries && info.entries.length) info = info.entries[0];
+    if (Array.isArray(info.entries)) {
+      info = info.entries[0];
+      if (!info) {
+        job.estado = 'erro'; job.erro = 'Nenhum video encontrado no YouTube.';
+        return;
+      }
+    }
   } catch (e) {
-    job.estado = 'erro'; job.erro = 'yt-dlp nao achou: ' + e.message;
+    // A busca por nome pode retornar o titulo mesmo quando o YouTube recusa o video.
+    if (alvo.startsWith(BUSCA_YOUTUBE) && YOUTUBE_LOGIN.test(e.message)) {
+      const titulo = await buscaTitulo(alvo).catch(() => '');
+      if (titulo) {
+        const faixa = procuraCache(titulo, true);
+        if (faixa) {
+          job.faixa = faixa;
+          job.estado = 'pronto';
+          return;
+        }
+        job.erro = 'YouTube exige login: ' + titulo;
+      }
+    }
+    job.estado = 'erro';
+    job.erro = job.erro || erroYtDlp('falhou na consulta', e);
     return;
   }
 
@@ -182,7 +247,7 @@ async function prepara(id, alvo) {
         if (meio) { try { fs.unlinkSync(meio); } catch (_) { /* ja foi */ } }
       }
     }
-    if (!baixado) throw ultimo || new Error('nenhum cliente do YouTube funcionou');
+    if (!baixado) throw ultimo || new Error('sem audio disponivel');
 
     job.estado = 'convertendo';
     // DFPWM e' 1 bit por amostra, mono, 48 kHz - o que o alto-falante do CC toca. O ffmpeg
@@ -192,7 +257,8 @@ async function prepara(id, alvo) {
     fs.renameSync(parcial, destino);
   } catch (e) {
     try { fs.unlinkSync(parcial); } catch (_) { /* nao existia */ }
-    job.estado = 'erro'; job.erro = 'conversao falhou: ' + e.message;
+    job.erro = job.estado === 'baixando' ? erroYtDlp('falhou no download', e) : 'conversao falhou: ' + e.message;
+    job.estado = 'erro';
     return;
   } finally {
     if (baixado) { try { fs.unlinkSync(baixado); } catch (_) { /* ja foi */ } }
@@ -218,11 +284,17 @@ async function resolve(q) {
   const pronta = metaPronta(id);
   if (pronta) { trabalhos.delete(id); return pronta; }
 
+  if (!trabalhos.has(id) && alvo.startsWith(BUSCA_YOUTUBE)) {
+    const faixa = procuraCache(alvo.slice(BUSCA_YOUTUBE.length));
+    if (faixa) return faixa;
+  }
+
   const d = await dependencias();
   if (!d.ok) return erroDeps(d);
 
   const job = trabalhos.get(id);
   if (job) {
+    if (job.faixa) { trabalhos.delete(id); return job.faixa; }
     if (job.estado === 'erro') { trabalhos.delete(id); return { erro: job.erro }; }
     return { id, estado: job.estado, titulo: job.titulo || '', espere: true };
   }
