@@ -189,7 +189,7 @@ renderiza()
 if httpx.gateway() then
     status("Digite um endereco ou uma busca e tecle Enter.")
 else
-    status("Sem relay: so abre texto puro. Veja Configuracoes > Relay.")
+    status("Sem relay: so texto puro. Ligue em Config.")
 end
 f:setFocus(endereco)
 f:run()

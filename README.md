@@ -48,6 +48,24 @@ reboot
 
 The installer saves any pre-existing `/startup.lua` as `/startup.old.lua` before overwriting it.
 
+That installs the base system only. The programs that need a machine of their own are **packs**, and
+you name the ones you want:
+
+```
+wget run https://raw.githubusercontent.com/NoobDetonator/mosaic-os/master/install.lua reactor
+```
+
+| pack | what it is |
+|---|---|
+| `reactor` | the Powah reactor panel |
+| `geo` | prospecting with the Geo Scanner |
+| `turtle` | the turtle panel (installed by itself when the computer is a turtle) |
+| `browser` | the web browser |
+| `extras` | 3D demos and models |
+
+The **Programas** button in the **Atualizar OS** app adds and removes them later. The base is 89
+files and takes 553 KB of the computer's 977 KB.
+
 ### Updating
 
 Through the **Atualizar OS** app inside the system, or from the command line again:
@@ -253,6 +271,7 @@ and an MCP server (`mcp.js`) that lets Claude Code drive the in-game computer di
 cd tools && npm install     # luaparse + fengari
 node tools/lint.js          # Lua 5.1 syntax + APIs too new for 1.16.5
 node tools/test.js          # kernel self-check in the built-in CC emulator
+node tools/layout.js        # opens every app at three screen sizes, reports what doesn't fit
 node tools/icons.js         # regenerate the icons (text art lives inside the script)
 node tools/manifest.js      # regenerate the manifest.json the installer uses
 
@@ -305,7 +324,7 @@ docs/img/            screenshots used in this README
 For developers, in English:
 
 - [Architecture](docs/architecture.md) — kernel, compositor, processes, widgets, libraries
-- [Testing](docs/testing.md) — the four harnesses and the blind spots of each
+- [Testing](docs/testing.md) — the harnesses and the blind spots of each
 - [Cluster](docs/cluster.md) — the rednet protocol, roles, groups and software distribution
 - [3D performance](docs/3d-performance.md) — every optimisation with prediction, measurement, verdict
 - [Relay](relay/README.md) — the Node server, its HTTP API and the music pipeline

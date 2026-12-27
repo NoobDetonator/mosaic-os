@@ -7,6 +7,7 @@ local procs, byId = {}, {}      -- procs = z-order (1 = fundo)
 local nextId = 1
 local dirty = true
 local mouseOwner, drag
+local lastTitle                 -- ultimo clique numa barra de titulo, para o clique duplo
 local clockTimer
 local held = {}                 -- teclas seguradas (para Alt+Tab)
 local exiting = false
@@ -92,14 +93,13 @@ end
 
 proc.kill = proc.exit
 
+-- Fechar fecha no primeiro clique. O programa recebe o `terminate` para arrumar a casa (os
+-- demos devolvem a paleta), e quem sobrevive a ele morre aqui: num Terminal, o `terminate` so'
+-- derruba o programa de dentro, e a janela ficava aberta mostrando "Terminated".
 function proc.terminate(p)
     if p.noclose then return end
-    if p.terminatedAt and os.clock() - p.terminatedAt < 3 then
-        proc.kill(p)          -- segundo clique em 3 s: mata na marra
-        return
-    end
-    p.terminatedAt = os.clock()
-    proc.resume(p, "terminate")
+    if p ~= proc.current then proc.resume(p, "terminate") end
+    proc.kill(p)
 end
 
 function proc.crash(p, err)
@@ -134,13 +134,17 @@ function proc.resume(p, ...)
     local prevCur = proc.current
     proc.current = p
     local prevTerm = term.redirect(p.term)
+    -- Quem mandou fechar foi a pessoa: morrer de "Terminated" nao e' erro, entao nem o runner
+    -- segura a janela para ler a mensagem, nem o kernel abre uma janela de erro por cima.
+    local closing, hold = ev == "terminate", p.holdOnError
+    if closing then p.holdOnError = false end
     local ok, res = coroutine.resume(p.co, ...)
+    p.holdOnError = hold
     p.term = term.redirect(prevTerm)
     proc.current = prevCur
-    dirty = true
-    if not ok then
+    if not ok and not (closing and res == "Terminated") then
         proc.crash(p, res)
-    elseif coroutine.status(p.co) == "dead" then
+    elseif not ok or coroutine.status(p.co) == "dead" then
         proc.exit(p)
     else
         p.filter = res
@@ -175,6 +179,16 @@ function proc.makeMultishell(p)
     return ms
 end
 
+-- Quadro novo so' quando algum programa escreveu na janela dele. Antes todo evento repassado
+-- (um timer de servico, por exemplo) recompunha a tela inteira, mesmo sem nada ter mudado.
+local DRAWS = { "write", "blit", "clear", "clearLine", "scroll", "setCursorPos", "setCursorBlink" }
+local function watchDraws(win)
+    for _, name in ipairs(DRAWS) do
+        local fn = win[name]
+        win[name] = function(...) dirty = true return fn(...) end
+    end
+end
+
 -- ---------------------------------------------------------------- spawn
 -- spec: { title, fn | runPath, args, env, x, y, w, h, hidden, minimized, maximized, chrome, bottom,
 --         noclose, popup, term, daemon, holdOnError, titleLocked, onExit, bg, fg }
@@ -191,8 +205,9 @@ function proc.spawn(spec)
     p.env = spec.env or setmetatable({}, { __index = _G })
     p.env.multishell = proc.makeMultishell(p)
     if not p.hidden then
-        wm.defaultGeometry(p, spec)
+        wm.defaultGeometry(p, spec, procs)
         p.win = window.create(wm.canvas, p.x, wm.clientTop(p), p.w, p.h, false)
+        watchDraws(p.win)
         p.win.setBackgroundColor(spec.bg or theme.clientBg)
         p.win.setTextColor(spec.fg or theme.clientFg)
         p.win.clear()
@@ -475,6 +490,14 @@ local function handleMouse(name, btn, x, y)
     elseif name == "mouse_click" then
         if h.kind == "title" then
             if btn == 1 then
+                local now = os.clock()
+                if lastTitle and lastTitle.p == h.p and now - lastTitle.at < 0.5 and not wm.tiny then
+                    lastTitle = nil
+                    wm.toggleMax(h.p)
+                    proc.resume(h.p, "term_resize")
+                    return
+                end
+                lastTitle = { p = h.p, at = now }
                 drag = { p = h.p, ox = x - h.p.x, oy = y - h.p.y }
             elseif btn == 2 then
                 drag = { p = h.p, resize = true, x0 = x, y0 = y, w0 = h.p.w, h0 = h.p.h }
@@ -489,6 +512,8 @@ local function handleMouse(name, btn, x, y)
             proc.resume(h.p, "term_resize")
         elseif h.kind == "start" then
             proc.toggleStartMenu()
+        elseif h.kind == "more" then
+            proc.launch("/os/apps/taskman.lua", {}, { title = "Tarefas" })
         elseif h.kind == "taskbar" and h.p then
             if btn == 2 then
                 proc.windowMenu(h.p, h.p and x or 1)
@@ -524,7 +549,7 @@ function proc.step()
     local name = ev[1]
     if name == "timer" and ev[2] == clockTimer then
         clockTimer = os.startTimer(1)
-        dirty = true
+        if wm.clockChanged() then dirty = true end
     elseif name == "term_resize" then
         if wm.resize() then
             for _, p in ipairs(procs) do
@@ -534,6 +559,7 @@ function proc.step()
                     wm.apply(p)
                 end
             end
+            dirty = true
         end
         broadcast(ev)
     elseif name == "key" or name == "key_up" then
@@ -649,7 +675,7 @@ function api.focus(id)
 end
 function api.minimize(id)
     local p = byId[id or (proc.current and proc.current.id)]
-    if p then p.minimized = true if proc.focus == p then refocus() end return true end
+    if p then p.minimized = true dirty = true if proc.focus == p then refocus() end return true end
     return false
 end
 function api.setTitle(id, t)

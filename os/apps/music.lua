@@ -71,8 +71,8 @@ end
 local function atualiza()
     local s = status()
     if not s then
-        titulo.text = "Servico de musica nao esta rodando"
-        recado.text = "Reinicie o computador para ligar o musicd"
+        titulo.text = "Servico de musica parado"
+        recado.text = "Reinicie o computador."
         f.dirty = true
         return
     end
@@ -93,7 +93,7 @@ local function atualiza()
     if s.erro then
         recado.text = s.erro
     elseif not s.relay then
-        recado.text = "Relay nao configurado (Configuracoes > Relay)"
+        recado.text = "Falta o relay em Config."
     elseif not s.temSom then
         -- Diz o que fazer, nao so' o que falta: e' o recado que mais aparece para quem esta
         -- comecando, e "sem alto-falante" sozinho nao ensina nada.
@@ -105,9 +105,9 @@ local function atualiza()
     elseif s.tocando then
         recado.text = ""
     elseif #(s.fila or {}) > 0 then
-        recado.text = "Parado. Tocar para continuar."
+        recado.text = "Parado. Tocar continua."
     else
-        recado.text = "Cole um link ou digite o nome e tecle Enter."
+        recado.text = "Cole um link ou nome."
     end
 
     local itens = {}

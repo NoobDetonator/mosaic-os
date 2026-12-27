@@ -14,7 +14,11 @@ local ui = {}
 -- ---------------------------------------------------------------- helpers de texto
 local function pad(s, w, align)
     s = tostring(s == nil and "" or s)
-    if #s >= w then return s:sub(1, w) end
+    if #s > w then
+        -- Corte calado parece texto errado; os dois pontos dizem que tem mais.
+        s = s:gsub("%s+$", "")
+        if #s > w then return w > 4 and s:sub(1, w - 2) .. ".." or s:sub(1, w) end
+    end
     local space = w - #s
     if align == "right" then return string.rep(" ", space) .. s end
     if align == "center" then
@@ -1048,6 +1052,17 @@ function ui.dialog(opts)
             end
         elseif name == "key" and ev[2] == keys.escape and opts.escape ~= false then
             dlg.close(nil)
+        elseif name == "term_resize" then
+            -- A janela mudou de tamanho com o dialogo aberto: ele volta para o meio. O fundo
+            -- guardado e' do tamanho velho; quem chamou se redesenha quando o dialogo fechar.
+            pw, ph = parent.getSize()
+            x = math.max(1, math.min(opts.x or math.floor((pw - w) / 2) + 1, pw - w + 1))
+            y = math.max(1, math.min(opts.y or math.floor((ph - h) / 2) + 1, ph - h + 1))
+            saved = nil
+            parent.setBackgroundColor(theme.appBg)
+            parent.clear()
+            win.reposition(x, y)
+            f.dirty = true
         else
             if not (opts.onEvent and opts.onEvent(f, dlg, table.unpack(ev, 1, ev.n))) then
                 f:handle(table.unpack(ev, 1, ev.n))

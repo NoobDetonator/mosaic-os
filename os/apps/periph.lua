@@ -12,7 +12,7 @@ local list, info, refresh, showMethods
 function refresh()
     local items = hal.list()
     list:setItems(items, true)
-    info.text = string.format(" %d perifericos | clique direito = acoes", #items)
+    info.text = string.format(" %d itens. Direito: acoes", #items)
     f.dirty = true
 end
 

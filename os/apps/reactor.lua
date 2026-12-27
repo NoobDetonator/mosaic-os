@@ -644,11 +644,11 @@ end
 -- sobrar espaco. Ele tambem esta na aba Controle, entao perde-lo aqui perde o atalho,
 -- nao a acao.
 local ABAS = {
-    { longo = "Painel",   curto = "Painel", modo = "painel" },
-    { longo = "Controle", curto = "Acoes",  modo = "controle" },
-    { longo = "Config",   curto = "Config", modo = "config" },
-    { longo = "3D",       curto = "3D",     modo = "3d" },
-    { longo = "Registro", curto = "Log",    modo = "registro" },
+    { longo = "Painel",   curto = "Painel", mini = "Pai", modo = "painel" },
+    { longo = "Controle", curto = "Acoes",  mini = "Aco", modo = "controle" },
+    { longo = "Config",   curto = "Config", mini = "Cfg", modo = "config" },
+    { longo = "3D",       curto = "3D",     mini = "3D",  modo = "3d" },
+    { longo = "Registro", curto = "Log",    mini = "Log", modo = "registro" },
 }
 local PARAR = 7   -- #"Parar" + 2
 
@@ -676,7 +676,7 @@ local function montaBarra()
             return tentativa[1], tentativa[2], tentativa[3]
         end
     end
-    return "curto", false, 0
+    return "mini", false, 0
 end
 
 local campoAba, comParar, gapAba = montaBarra()
@@ -975,7 +975,7 @@ f.onEvent = function(_, ev, id)
         local x = 1
         for i, a in ipairs(ABAS) do
             abaBotoes[i].text = a[campo]
-            abaBotoes[i].x = x
+            abaBotoes[i].x, abaBotoes[i].w = x, #a[campo] + 2
             x = x + abaBotoes[i]:width() + gap
         end
         pararBtn.x, pararBtn.visible = x, quer

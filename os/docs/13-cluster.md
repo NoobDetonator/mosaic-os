@@ -58,6 +58,11 @@ vez.
 O mestre e o unico que precisa de internet. **Atualizar este no** compara os
 arquivos dele com os do mestre, manda so o que difere, e reinicia o outro.
 
+Programa instalado a parte (reator, prospeccao, turtle, navegador) e de cada
+maquina: o mestre nao empurra para quem nao tem nem apaga de quem tem. Se o
+mestre nao tiver aquele programa, atualize-o no proprio computador, em
+Atualizar OS.
+
 Assim uma turtle nova entra na frota com o Mosaic instalado na mao **uma vez**,
 e daí em diante ela se atualiza sozinha junto com o resto.
 

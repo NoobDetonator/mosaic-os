@@ -19,8 +19,7 @@ function refresh()
     local keep = list.selected
     list:setItems(items, true)
     if keep and keep > #items then list.selected = #items end
-    info.text = string.format("%d proc | %d KB livres | ligado ha %ds", #items,
-        math.floor(fs.getFreeSpace("/") / 1024), math.floor(os.clock()))
+    info.text = string.format(" %d proc | %d KB livres", #items, math.floor(fs.getFreeSpace("/") / 1024))
     f.dirty = true
 end
 

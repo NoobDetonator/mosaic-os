@@ -61,22 +61,66 @@ local function validPath(p)
         and not p:find("\\",1,true) and not p:find("//",1,true) and not p:find("%c")
         and fs.combine(p,"")==p and p~="os/var" and not p:match("^os/var/")
 end
-function update.prepare(base,extras,progress)
+-- Pacotes: programas que nao fazem parte do sistema e entram so' na maquina que precisa deles.
+-- O PRIMEIRO arquivo de cada pacote e' o programa, e estar no disco e' estar instalado.
+function update.packs()
+    local raw=read("/os/share/packs.json")
+    return raw and textutils.unserialiseJSON(raw) or {}
+end
+-- Devolve dois conjuntos de caminhos: todo arquivo que e' de pacote, e os que devem ficar num
+-- disco onde `has(path)` diz o que existe. `want` = { [id]=true } acrescenta pacotes.
+function update.packFiles(packs,has,want)
+    local all,keep={},{}
+    for _,p in ipairs(packs) do
+        local on=(want and want[p.id]) or has(p.files[1])
+        for _,f in ipairs(p.files) do
+            all[f]=true
+            if on then keep[f]=true end
+        end
+    end
+    return all,keep
+end
+function update.removePack(id)
+    local packs,pack=update.packs(),nil
+    for _,p in ipairs(packs) do if p.id==id then pack=p end end
+    assert(pack,"Programa desconhecido: "..tostring(id))
+    local main=pack.files[1]
+    -- Arquivo dividido com outro pacote instalado (lib/shade) fica.
+    local _,keep=update.packFiles(packs,function(f) return f~=main and fs.exists("/"..f) end)
+    -- O programa sai por ultimo: se algo falhar no meio, ele ainda consta e da para repetir.
+    for i=#pack.files,1,-1 do
+        local f=pack.files[i]
+        if validPath(f) and not keep[f] and fs.exists("/"..f) then fs.delete("/"..f) end
+    end
+end
+function update.prepare(base,want,progress)
     local manifest=textutils.unserialiseJSON(update.fetch(base,"manifest.json"))
     assert(type(manifest)=="table" and type(manifest.files)=="table","Manifest invalido")
     local plan={base=base,version=manifest.version,files={}}
+    local packs,known=manifest.packs or {},{}
+    for _,p in ipairs(packs) do known[p.id]=true end
+    for id in pairs(want or {}) do assert(known[id],"Programa desconhecido: "..tostring(id)) end
+    local _,keep=update.packFiles(packs,function(f) return fs.exists("/"..f) end,want)
     local seen={}
     for i,entry in ipairs(manifest.files) do
         assert(type(entry)=="table" and validPath(entry.path),"Caminho invalido no manifest")
         assert(not seen[entry.path],"Caminho repetido no manifest")
         seen[entry.path]=true
         assert(type(entry.sha1)=="string" and #entry.sha1==40 and entry.sha1:match("^%x+$"),"Hash invalido")
-        if not entry.optional or extras or fs.exists("/"..entry.path) then
+        if not entry.optional or keep[entry.path] then
             if progress then progress(i,#manifest.files,entry.path) end
-            local data=update.fetch(base,entry.path)
-            assert((not entry.size or #data==entry.size) and update.sha1(data)==entry.sha1:lower(),
-                "Conteudo diverge do manifest: "..entry.path..". Tente novamente.")
-            if read("/"..entry.path)~=data then plan.files[#plan.files+1]={target="/"..entry.path,data=data} end
+            -- So' baixa o que difere: hash local anda a ~340 KB/s, rede custa uma ida por arquivo.
+            local cur=read("/"..entry.path)
+            local igual=cur and (not entry.size or #cur==entry.size) and update.sha1(cur)==entry.sha1:lower()
+            if igual then
+                -- Sem download nao ha espera, e o CC aborta quem passa de 7 s sem ceder a vez.
+                os.queueEvent("mosaic_pausa") os.pullEvent("mosaic_pausa")
+            else
+                local data=update.fetch(base,entry.path)
+                assert((not entry.size or #data==entry.size) and update.sha1(data)==entry.sha1:lower(),
+                    "Conteudo diverge do manifest: "..entry.path..". Tente novamente.")
+                plan.files[#plan.files+1]={target="/"..entry.path,data=data}
+            end
         end
     end
     return plan

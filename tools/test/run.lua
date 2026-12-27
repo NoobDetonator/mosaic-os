@@ -118,6 +118,120 @@ os.queueEvent("mouse_click", 1, b.x + b.w - 1, b.y)   -- fechar (terminate)
 pump()
 check(b.dead == true, "fechar pelo x nao terminou o programa com erro")
 
+-- 6b. Fechar fecha no PRIMEIRO clique, sem parar em "Terminated". Um caso por caminho: app
+-- normal (o runner segurava a janela), programa que ignora o terminate, programa dentro do
+-- Terminal (o terminate so' derrubava o de dentro) e processo nativo (abria janela de erro).
+local lf = fs.open("/laco.lua", "w")
+lf.write('while true do os.pullEvent() end\n')
+lf.close()
+local tf = fs.open("/teimoso.lua", "w")
+tf.write('while true do os.pullEventRaw() end\n')
+tf.close()
+local function fechaNoX(nome, alvo)
+    pump()
+    local antes = #proc.list()
+    os.queueEvent("mouse_click", 1, alvo.x + alvo.w - 1, alvo.y)
+    pump()
+    check(alvo.dead == true, nome .. ": um clique no x nao fechou a janela")
+    check(#proc.list() == antes - 1, nome .. ": fechar deixou outra janela no lugar")
+end
+local geo6b = function(t) return { title = t, x = 3, y = 3, w = 30, h = 6 } end
+fechaNoX("app", proc.launch("/laco.lua", {}, geo6b("Laco")))
+fechaNoX("teimoso", proc.launch("/teimoso.lua", {}, geo6b("Teimoso")))
+local tsh = proc.launchShell(geo6b("Terminal"))
+pump()
+for ch in ("/laco.lua"):gmatch(".") do os.queueEvent("char", ch) end
+os.queueEvent("key", keys.enter, false)
+fechaNoX("programa no terminal", tsh)
+local nat = geo6b("Nativo")
+nat.fn = function() while true do os.pullEvent() end end
+fechaNoX("nativo", proc.spawn(nat))
+-- Ctrl+T chega como evento solto, sem passar pelo proc.terminate.
+local ct = proc.launch("/laco.lua", {}, geo6b("Laco"))
+os.queueEvent("terminate")
+pump()
+check(ct.dead == true, "Ctrl+T deixou a janela aberta em Terminated")
+
+-- 6c. Janelas comportadas. Tudo com a mesma janela boba: aqui so' interessa a moldura.
+local function boba(t)
+    return proc.launch("/laco.lua", {}, { title = t })
+end
+local function botaoDe(p)
+    for _, s in ipairs(wm.slots) do if s.p == p then return s.x1 end end
+end
+local ja, jb = boba("Ja"), boba("Jb")
+pump()
+check(ja.w >= 46 and ja.h >= 14, "janela padrao pequena demais: " .. ja.w .. "x" .. ja.h)
+check(ja.x ~= jb.x and ja.y ~= jb.y, "a segunda janela tapou o titulo da primeira")
+local lugar = ja.x .. "," .. ja.y
+local xa, xb = botaoDe(ja), botaoDe(jb)
+proc.raise(ja) proc.setFocus(ja)
+pump()
+check(botaoDe(ja) == xa and botaoDe(jb) == xb, "focar uma janela trocou os botoes da barra de lugar")
+proc.kill(ja)
+ja = boba("Ja")
+check(ja.x .. "," .. ja.y == lugar, "janela nova nao reaproveitou o lugar vago")
+-- Clique duplo no titulo maximiza, e outro restaura.
+local function duploNoTitulo(p)
+    for _ = 1, 2 do
+        os.queueEvent("mouse_click", 1, p.x + 3, p.y)
+        os.queueEvent("mouse_up", 1, p.x + 3, p.y)
+    end
+    pump()
+end
+local antesW = ja.w
+duploNoTitulo(ja)
+check(ja.maximized and ja.w == wm.W, "clique duplo no titulo nao maximizou")
+sleep(1)          -- quatro cliques seguidos contariam como tres duplos
+duploNoTitulo(ja)
+check(not ja.maximized and ja.w == antesW, "clique duplo nao restaurou o tamanho")
+-- Mais janelas do que cabem na barra: nenhuma pode sumir sem deixar rastro.
+local monte = { ja, jb }
+for i = 1, 12 do monte[#monte + 1] = boba("M" .. i) end
+pump()
+local comBotao, mais = 0, nil
+for _, s in ipairs(wm.slots) do if s.p then comBotao = comBotao + 1 else mais = s end end
+check(mais ~= nil, "sobrou janela sem botao e sem o +N")
+check(mais and line(wm.H):find("+" .. (#monte - comBotao), 1, true) ~= nil, "o +N conta errado: " .. line(wm.H))
+os.queueEvent("mouse_click", 1, mais and mais.x1 or 1, wm.H)
+pump()
+local achouTarefas
+for _, q in ipairs(proc.list()) do if q.title == "Tarefas" then achouTarefas = q end end
+check(achouTarefas ~= nil, "o +N nao abriu o Tarefas")
+if achouTarefas then proc.kill(achouTarefas) end
+for _, q in ipairs(monte) do proc.kill(q) end
+-- Dialogo aberto acompanha a janela que muda de tamanho.
+local dm = proc.spawn { title = "Dlg", fn = function() mosaic.ui.msgbox("Oi", "Meio") end }
+pump()
+wm.toggleMax(dm)
+proc.resume(dm, "term_resize")
+pump()
+local meio
+for y = 1, wm.H do meio = meio or line(y):find(" Meio", 1, true) end
+check(meio and math.abs(meio + 12 - wm.W / 2) <= 2, "o dialogo nao voltou para o meio: " .. tostring(meio))
+proc.kill(dm)
+pump()
+
+-- 6d. Computador parado nao redesenha: evento que nao escreve nada nao custa quadro.
+local pincel = proc.spawn { title = "Pincel", fn = function()
+    while true do
+        if os.pullEvent() == "test_pinta" then term.setCursorPos(1, 1) term.write("PINTOU") end
+    end
+end }
+pump()
+wm.toasts = {}
+local quadros, renderReal = 0, wm.render
+wm.render = function(...) quadros = quadros + 1 return renderReal(...) end
+for _ = 1, 10 do os.queueEvent("test_nada") end
+pump()
+check(quadros <= 1, "evento sem desenho redesenhou a tela " .. quadros .. " vezes")
+os.queueEvent("test_pinta")
+pump()
+check(screen():find("PINTOU", 1, true) ~= nil, "o que o programa escreveu nao chegou na tela")
+wm.render = renderReal
+proc.kill(pincel)
+pump()
+
 -- 7. Crash de processo nativo (fn) vira janela de erro; o kernel continua
 local c = proc.spawn { title = "Nativo", fn = function() error("falha nativa") end }
 check(c.dead == true, "processo nativo com erro nao morreu")
@@ -185,6 +299,24 @@ os.queueEvent("key", keys.enter, false)   -- botao padrao = Sim
 pump()
 check(answer == true, "confirm nao devolveu true (" .. tostring(answer) .. ")")
 check(d.dead == true, "processo do dialogo nao terminou")
+
+-- 11b. Programa que saiu do disco leva os atalhos, e so' os dele
+local registry = require("apps.registry")
+local fsxT = require("lib.fsx")
+local atalho = require("lib.shortcut")
+registry.builtin[#registry.builtin + 1] = { id = "sumido", name = "Sumido", path = "/os/apps/sumido.lua" }
+registry.seed()
+local seeds = fsxT.readJSON(registry.SEED_FILE, {})
+seeds.sumido = true
+fsxT.writeJSON(registry.SEED_FILE, seeds)
+local orfao = atalho.create(registry.PROGRAMS_DIR, { name = "Outro nome", app = "sumido" })
+local vivo = atalho.create(registry.PROGRAMS_DIR, { name = "Vivo", app = "files" })
+registry.seed()
+check(orfao and not fs.exists(orfao), "atalho de programa removido ficou para tras")
+check(vivo and fs.exists(vivo), "a faxina levou atalho de programa que existe")
+check(fsxT.readJSON(registry.SEED_FILE, {}).sumido == nil, "o atalho nao voltaria numa reinstalacao")
+if vivo then fs.delete(vivo) end
+table.remove(registry.builtin)
 
 -- 12. Todos os apps abrem sem quebrar
 local apps = { "files", "settings", "periph", "notes", "calc", "clock", "help", "pkg", "netcenter", "taskman", "reactor", "folder", "music", "browser", "cluster", "turtle", "geo" }
@@ -262,6 +394,9 @@ check(fs.isDir("/os/docs"), "sem /os/docs: o app Ajuda fica vazio")
 local nmd = 0
 for _, n in ipairs(fs.list("/os/docs") or {}) do if n:match("%.md$") then nmd = nmd + 1 end end
 check(nmd >= 4, "poucos documentos em /os/docs: " .. nmd)
+
+check(require("kernel.ui").pad("abcdefgh", 6) == "abcd..", "corte de texto sem aviso")
+check(require("kernel.ui").pad("abc     ", 5) == "abc  ", "espaco sobrando nao e' corte")
 
 -- 14. Form rola quando o conteudo passa da altura da janela (era o bug do app Configuracoes)
 local ui = proc.api.ui
@@ -726,6 +861,18 @@ check(mosaic.musicStatus().relay == true, "o servico nao viu o relay configurado
 -- O relay responde "espere" enquanto converte: a musica nao pode entrar na fila ainda, e o
 -- app tem que ter o que mostrar. Foi medido: preparar leva de 20 a 60 s.
 fh.responde("/api/musica", '{"id":"abc0000000000001","estado":"baixando","titulo":"Sweden","espere":true}')
+-- Espera pela CONDICAO, nao por um numero de passos. No emulador o relogio e' virtual e 30
+-- passos passam num piscar; no CraftOS cada passo espera um evento de verdade, e quantos
+-- passos cabem num segundo depende do que mais esta acontecendo. Contar passos deixava o
+-- teste passar num e falhar no outro sem nada estar quebrado.
+local function aguarda(cond, passos)
+    for _ = 1, passos or 300 do
+        if cond() then return true end
+        proc.step()
+    end
+    return cond()
+end
+
 os.queueEvent("mosaic:music_cmd", "add", "sweden")
 pump() pump()
 local sMus = mosaic.musicStatus()
@@ -742,7 +889,7 @@ fh.responde("/api/musica?q=sweden",
 --
 -- proc.step() cru em vez de pump(): a batida do servico e' um os.startTimer, e o relogio do
 -- emulador so' anda quando um timer dispara.
-for _ = 1, 80 do proc.step() end
+aguarda(function() return #mosaic.musicStatus().fila > 0 end)
 sMus = mosaic.musicStatus()
 check(#sMus.fila == 1, "a musica pronta nao entrou na fila: " .. #sMus.fila)
 check(sMus.fila[1] and sMus.fila[1].titulo == "Sweden", "titulo errado na fila")
@@ -756,9 +903,9 @@ if audioLib.decoder() then
     local antes = spk.amostras
     fh.responde("/api/audio/", string.rep("\170", 16 * 1024))
     os.queueEvent("mosaic:music_cmd", "play")
-    for _ = 1, 60 do proc.step() end
+    aguarda(function() return spk.amostras > antes end)
     os.queueEvent("speaker_audio_empty", "speaker_0")
-    for _ = 1, 60 do proc.step() end
+    pump()
     check(spk.amostras > antes,
         "nenhuma amostra chegou ao alto-falante (" .. spk.amostras .. " vs " .. antes .. ")")
     local pediuAudio = false
@@ -774,8 +921,8 @@ check(guardado ~= nil, "nao consegui tirar o alto-falante falso")
 os.queueEvent("mosaic:music_cmd", "play_index", 1)
 -- Poucos passos de proposito: no emulador o relogio e' virtual e um passo custa nada, mas no
 -- CraftOS o proc.step() espera evento DE VERDADE, entao cada passo pode valer meio segundo.
--- Um laco de 80 aqui fazia o teste da ROM estourar o tempo e nao chegar ao resultado.
-for _ = 1, 25 do proc.step() end
+-- Oito dao umas tres batidas do servico: tempo de o erro aparecer, se fosse aparecer.
+for _ = 1, 8 do proc.step() end
 local semSom = mosaic.musicStatus()
 check(semSom.temSom == false, "o servico ainda acha que tem alto-falante")
 -- Falta de hardware NAO pode virar erro guardado: o erro taparia a frase do app que ensina
@@ -784,17 +931,6 @@ check(semSom.erro == nil, "falta de alto-falante virou erro: " .. tostring(semSo
 check(semSom.tocando == false, "diz que esta tocando sem alto-falante")
 
 fake.readd(guardado)
--- Espera pela CONDICAO, nao por um numero de passos. No emulador o relogio e' virtual e 30
--- passos passam num piscar; no CraftOS cada passo espera um evento de verdade, e quantos
--- passos cabem num segundo depende do que mais esta acontecendo. Contar passos deixava o
--- teste passar num e falhar no outro sem nada estar quebrado.
-local function aguarda(cond, passos)
-    for _ = 1, passos or 300 do
-        if cond() then return true end
-        proc.step()
-    end
-    return cond()
-end
 
 -- So' onde ha codec: no emulador voltar o alto-falante nao basta, e' o cc.audio.dfpwm que
 -- falta. No CraftOS-PC este e' o caso que importa e ele roda.

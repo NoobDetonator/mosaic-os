@@ -128,6 +128,11 @@ Searching by name uses `ytsearch1:`, like a music bot — you either paste the l
 not wait: it starts the job, answers `{estado, espere=true}` immediately, and the client asks again
 until it's ready.
 
+**When YouTube asks for a login** ("Sign in to confirm you're not a bot") it refuses most videos,
+not just one (measured: 4 out of 5). A search by name then continues on SoundCloud, skipping 30-second previews and preferring
+the original over remixes. A pasted link takes the same path, using the title from YouTube's public
+oEmbed API — so what plays is the best match for that title, not that exact video.
+
 Two things learned the hard way, both encoded in `musica.js`:
 
 - **YouTube hides the audio URL behind a JavaScript challenge.** Without a JS runtime the download

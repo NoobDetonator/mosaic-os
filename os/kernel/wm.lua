@@ -54,23 +54,34 @@ function wm.apply(p)
     p.win.reposition(p.x, clientTop(p), p.w, p.h)
 end
 
-local cascade = 0
-function wm.defaultGeometry(p, spec)
+-- Sobe um degrau (2 colunas, 1 linha) ate achar um que nenhuma janela aberta esteja usando:
+-- assim toda barra de titulo fica a mostra. Se todos estiverem ocupados, o menos usado.
+local function freeStep(p, procs)
+    local bestX, bestY, bestN = 1, 1, math.huge
+    local x, y = 2, 1
+    while x + p.w - 1 <= wm.W and y + p.h + (p.chrome and 1 or 0) <= wm.H do
+        local n = 0
+        for _, q in ipairs(procs or {}) do
+            if q.win and q.x == x and q.y == y and not q.minimized and not q.hidden then n = n + 1 end
+        end
+        if n < bestN then bestX, bestY, bestN = x, y, n end
+        x, y = x + 2, y + 1
+    end
+    return bestX, bestY
+end
+
+function wm.defaultGeometry(p, spec, procs)
     if wm.tiny or spec.maximized then
         p.x, p.y, p.w, p.h = 1, 1, wm.W, wm.H - 1 - (p.chrome and 1 or 0)
         p.maximized = true
         return
     end
-    p.w = spec.w or math.max(wm.MIN_W, math.floor(wm.W * 0.7))
-    p.h = spec.h or math.max(wm.MIN_H, math.floor((wm.H - 2) * 0.7))
-    if spec.x and spec.y then
-        p.x, p.y = spec.x, spec.y
-    else
-        cascade = (cascade % 4)
-        p.x = 2 + cascade * 2
-        p.y = 1 + cascade
-        cascade = cascade + 1
-    end
+    -- 70% da tela, com um piso: em 51x19 os 70% davam 35x11, e ali todo app da casa quebrava a
+    -- barra de botoes em duas linhas e cortava o rodape.
+    p.w = spec.w or math.max(math.floor(wm.W * 0.7), math.min(46, wm.W - 2))
+    p.h = spec.h or math.max(math.floor((wm.H - 2) * 0.7), math.min(14, wm.H - 3))
+    p.x, p.y = spec.x, spec.y
+    if not (p.x and p.y) then p.x, p.y = freeStep(p, procs) end
     wm.clamp(p)
 end
 
@@ -99,12 +110,12 @@ function wm.resize()
 end
 
 -- Hit test: devolve {kind=, p=, lx=, ly=}
--- kind: "start" | "taskbar" | "client" | "title" | "min" | "max" | "close" | "desktop"
+-- kind: "start" | "taskbar" | "more" | "client" | "title" | "min" | "max" | "close" | "desktop"
 function wm.hitTest(procs, x, y)
     if y == wm.H then
         if x <= (wm.startW or #wm.startLabel) then return { kind = "start" } end
         for _, s in ipairs(wm.slots) do
-            if x >= s.x1 and x <= s.x2 then return { kind = "taskbar", p = s.p } end
+            if x >= s.x1 and x <= s.x2 then return { kind = s.p and "taskbar" or "more", p = s.p } end
         end
         return { kind = "taskbar" }
     end
@@ -191,6 +202,7 @@ local function clockText()
     end
     return os.date("%H:%M")
 end
+function wm.clockChanged() return clockText() ~= wm.clockShown end
 
 function wm.drawTaskbar(procs, focus)
     local c = canvas
@@ -209,6 +221,7 @@ function wm.drawTaskbar(procs, focus)
     wm.startW = #label
 
     local clock = clockText()
+    wm.clockShown = clock
     local clockX = wm.W - #clock
     local x = #label + 2
     wm.slots = {}
@@ -217,10 +230,24 @@ function wm.drawTaskbar(procs, focus)
         if p.win and not p.hidden and not p.bottom and not p.popup then table.insert(visible, p) end
     end
     if #visible > 0 then
+        -- Ordem de abertura, e nao a de empilhamento: senao o botao muda de lugar a cada clique.
+        table.sort(visible, function(a, b) return a.id < b.id end)
         local avail = clockX - 1 - x
         local slotW = math.max(4, math.min(14, math.floor(avail / #visible) - 1))
-        for _, p in ipairs(visible) do
-            if x + slotW > clockX - 1 then break end
+        -- O que nao couber vira um botao "+N", que abre o Tarefas. Antes sumia, e janela
+        -- minimizada sem botao nao tinha como voltar pelo mouse.
+        local fit = math.floor((avail + 1) / (slotW + 1))
+        local extra = #visible > fit and #visible - fit + 1 or 0
+        for i, p in ipairs(visible) do
+            if i > #visible - extra then
+                c.setCursorPos(x, wm.H)
+                c.setBackgroundColor(theme.taskbarBg)
+                c.setTextColor(theme.taskbarFg)
+                c.write(pad(" +" .. extra, 4))
+                table.insert(wm.slots, { x1 = x, x2 = x + 3 })
+                x = x + 5
+                break
+            end
             -- Janela em foco = botao afundado. E' o unico jeito de mostrar qual esta ativa
             -- sem depender de hover, que o CC nao tem.
             local active = p == focus and not p.minimized

@@ -162,13 +162,19 @@ end
 -- `startup.lua` sai por ULTIMO de proposito: se a transferencia morrer no meio, o no fica
 -- com um sistema misturado mas com um boot que ainda funciona, e da' para consertar por
 -- `wget run install.lua`. Meio startup.lua gravado exige ir ate' o bloco no mundo.
+--
+-- Pacote (Reator, Turtle...) e' de cada maquina: nao se empurra para quem nao tem, e nao
+-- conta como sobra em quem tem. Sem isto, limpar o no do reator apagaria o painel dele.
 function cluster.diferenca(meu, dele)
+    local update = require("lib.update")
+    local dePacote, fica = update.packFiles(update.packs(), function(f) return dele["/" .. f] ~= nil end)
     local mandar, sobrando = {}, {}
     for caminho, hash in pairs(meu) do
-        if dele[caminho] ~= hash then mandar[#mandar + 1] = caminho end
+        local f = caminho:sub(2)
+        if dele[caminho] ~= hash and (not dePacote[f] or fica[f]) then mandar[#mandar + 1] = caminho end
     end
     for caminho in pairs(dele) do
-        if meu[caminho] == nil then sobrando[#sobrando + 1] = caminho end
+        if meu[caminho] == nil and not fica[caminho:sub(2)] then sobrando[#sobrando + 1] = caminho end
     end
     table.sort(mandar, function(a, b)
         local sa, sb = a == "/startup.lua", b == "/startup.lua"
@@ -400,6 +406,13 @@ function cluster.demo()
     assert(table.concat(mandar, " ") == "/os/a.lua /os/b.lua",
         "diferenca errada: " .. table.concat(mandar, " "))
     assert(table.concat(sobrando, " ") == "/os/velho.lua", "nao achou o arquivo que sobra")
+
+    -- Pacote que so' o mestre tem nao vai; pacote que so' o no tem nao e' sobra; e o que os
+    -- dois tem se atualiza como qualquer arquivo.
+    local pm, ps = cluster.diferenca({ ["/os/apps/geo.lua"] = "1", ["/os/apps/turtle.lua"] = "2" },
+        { ["/os/apps/reactor.lua"] = "1", ["/os/lib/powah.lua"] = "1", ["/os/apps/turtle.lua"] = "1" })
+    assert(table.concat(pm, " ") == "/os/apps/turtle.lua", "pacote mal espalhado: " .. table.concat(pm, " "))
+    assert(#ps == 0, "pacote do no virou sobra: " .. table.concat(ps, " "))
 
     -- Igual nao entra na lista: atualizar um no ja em dia nao pode mandar nada.
     assert(#select(1, cluster.diferenca(meu, meu)) == 0, "mandou arquivo para um no ja igual")

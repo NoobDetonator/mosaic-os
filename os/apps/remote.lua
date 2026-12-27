@@ -6,7 +6,7 @@ local netx = mosaic.lib("netx")
 local PROTOCOL = netx.PROTOCOL
 local args = { ... }
 local peerId = tonumber(args[1])
-local w, h = term.getSize()
+local w = term.getSize()
 local history = {}
 local senha
 
@@ -19,9 +19,9 @@ end
 mosaic.setTitle(nil, "Remoto #" .. peerId)
 
 local f = ui.form()
-local list = f:add(ui.list { x = 1, y = 1, w = w, h = h - 3, items = history, render = function(l) return " " .. l end })
-f:add(ui.label { x = 1, y = h - 2, w = w, text = " Codigo Lua (Enter envia):", fg = theme.mutedFg })
-local box = f:add(ui.textbox { x = 2, y = h - 1, w = w - 2 })
+local list = f:add(ui.list { x = 1, y = 1, w = "fill", h = -3, items = history, render = function(l) return " " .. l end })
+f:add(ui.label { x = 1, bottom = 2, w = "fill", text = " Codigo Lua (Enter envia):", fg = theme.mutedFg })
+local box = f:add(ui.textbox { x = 2, bottom = 1, w = -2 })
 
 local function log(line)
     for _, l in ipairs(mosaic.lib("strutil").wrap(line, w - 2)) do history[#history + 1] = l end
@@ -71,11 +71,7 @@ log("")
 
 f.onEvent = function(_, ev)
     if ev == "term_resize" then
-        w, h = term.getSize()
-        list.w, list.h = w, h - 4
-        box.y, box.w = h - 1, w - 2
-        f.dirty = true
-        return true
+        w = term.getSize()     -- as ancoras reposicionam; aqui so' muda a quebra de linha
     end
 end
 

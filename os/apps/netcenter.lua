@@ -11,7 +11,7 @@ local peers = {}
 
 local relayLine = f:add(ui.label { x = 2, y = 1, w = -2, text = "" })
 local relayInfo = f:add(ui.label { x = 2, y = 2, w = -2, text = "", fg = theme.mutedFg })
-f:add(ui.label { x = 2, y = 4, text = "Computadores na rede local:" })
+f:add(ui.label { x = 2, y = 4, w = -2, text = "Computadores na rede:" })
 local list, status, scan, refreshRelay
 
 function refreshRelay()
@@ -19,7 +19,7 @@ function refreshRelay()
     if not url or url == "" then
         relayLine.text = "Relay: nao configurado"
         relayLine.fg = theme.mutedFg
-        relayInfo.text = "Configure em Configuracoes."
+        relayInfo.text = "Configure em Config."
     else
         local st = mosaic.relayStatus and mosaic.relayStatus() or nil
         if st and st.connected then
@@ -40,7 +40,7 @@ function scan()
     f:draw()
     local st = mosaic.netStatus and mosaic.netStatus() or nil
     if not st or not st.side then
-        status.text = " Sem modem. Coloque um no PC."
+        status.text = " Sem modem neste PC."
         list:setItems({})
         f.dirty = true
         return

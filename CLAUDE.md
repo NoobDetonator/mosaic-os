@@ -44,6 +44,7 @@ os/lib/*           -> audio (alto-falante, sons, DFPWM), chart, clip, cluster (p
                       pixel (teletext 2x3), plot, powah, props, shortcut (.lnk), strutil,
                       turtlex (turtle), update (sha1 + instalacao transacional), vector
 os/net/*           -> relay.lua (websocket p/ relay Node), netd.lua (rednet + cluster), musicd.lua (fila de musica)
+os/share/packs.json-> programas que se instalam a parte (reactor, geo, turtle, browser, extras)
 os/docs/*          -> manual em PT-BR lido pelo app Ajuda (entra no manifest)
 os/apps/*          -> desktop, folder, launcher, registry, files, editor, netcenter, periph, taskman, settings,
                       help, notes, calc, clock, remote, reactor, pkg, mirror, music, browser, cluster, turtle, geo
@@ -68,6 +69,15 @@ Fatos do kernel que não são óbvios:
   **O emulador em JS não reproduz nada disso** — valide com `node tools/craftos.js`.
 - Root do WM é `term.current()` capturado no boot (não `term.native()`, pois o startup roda dentro do multishell da ROM).
 - `term.redirect` é global: `proc.resume` faz `prev = term.redirect(p.term) ... p.term = term.redirect(prev)`.
+- **O X fecha de uma vez** (`proc.terminate`): manda `terminate`, dá ao programa aquele único resume para
+  se arrumar, e mata. Sem o `kill`, o shell da ROM engolia o evento, escrevia "Terminated" e a janela
+  ficava. "Terminated" num fechamento pedido não é crash e não abre janela de erro.
+- **Quadro novo só quando algum programa escreveu na janela dele** (`watchDraws` no `proc.lua`). Quem
+  mudar a tela por outro caminho (título, foco, aviso, `p.minimized`) tem que marcar `dirty`. Medido no
+  emulador, parado por 120 s: eram 264 quadros, agora é nenhum.
+- **Janela nova: 70% da tela, com piso de 46x14**, no primeiro degrau da cascata que nenhuma janela aberta
+  esteja usando. Botão da barra de tarefas fica na ordem de abertura e nunca muda de lugar; o que não
+  couber vira `+N`, que abre o Tarefas.
 - `terminate` ignora filtros de evento; vai só para o processo focado. `os.queueEvent` descarta funções → só ids.
 - Programas externos rodam via `os.run(env, "/rom/programs/shell.lua", cmd, ...)`; o env recebe um `multishell` compatível
   para `shell.openTab`/`fg`/`bg` abrirem janelas.
@@ -139,9 +149,14 @@ Fatos do kernel que não são óbvios:
   as duas em cima do corte do `applyTinted`.
 - **O disco do computador é 1.000.000 bytes, e o CC cobra no mínimo 500 por arquivo E por pasta.**
   Medido no servidor: 661.339 usados + 338.661 livres = exatamente 1.000.000. `/rom` não conta (é outra
-  montagem). Os 594 KB reais do Mosaic viram ~640 KB na conta do CC — dois terços do disco. Por isso
-  demo 3D e modelo do Blender são `optional` no manifest e só entram com `install extras`: o sistema
-  sozinho instala em 548 KB.
+  montagem). O sistema básico são 89 arquivos e 553 KB na conta do CC; com tudo passava de 700 KB. Por
+  isso reator, prospecção, turtle, navegador e demos 3D são **pacotes** (`optional` no manifest).
+- **Pacote se declara em `os/share/packs.json`, e só lá.** O primeiro arquivo da lista é o programa, e é
+  a existência dele que diz "instalado". Arquivo dividido entre pacotes (`lib/shade.lua`) fica no disco
+  enquanto algum dono existir. App de pacote não pode ser `require` do sistema básico: quem precisar
+  confere `fs.exists` antes, como o `boot.lua` faz com a turtle.
+- **NUNCA teste `update.removePack` com um pacote de verdade fora do jogo.** Nos dois emuladores o `/os`
+  É a pasta do repositório: o teste apagaria o código-fonte. A regressão usa pacotes de mentira.
 - **O instalador confere o espaço antes de gravar o primeiro byte.** Ele já lia `fs.getFreeSpace` e
   jogava fora o valor; o resultado era "Out of space" no arquivo 56 de 95 e o computador pela metade.
   A conta soma `max(500, size)` do manifest e desconta o que já está no disco. Manifest antigo, sem o
@@ -335,6 +350,9 @@ Música (`os/net/musicd.lua`, `os/apps/music.lua`, `relay/musica.js`):
   o padrão, `tv` e `ios` deram HTTP 403; `web_safari` e `mweb` baixaram. A lista `a,b,c` também
   falhou — o yt-dlp escolhe o formato com um cliente e baixa com outro. Se parar de novo, o conserto
   é a variável `MOSAIC_YT_CLIENTS`, não o código.
+- **"Sign in to confirm you're not a bot" recusa quase todo vídeo, não um só.** Medido em 24/12/2026: 4 de 5
+  vídeos públicos falharam, e o quinto baixou normal. A busca segue no SoundCloud (`escolheFaixa`), pelo nome digitado ou pelo título
+  do link (oEmbed, API pública que não pede login; `termoDoVideo` limpa). Lá o perfil oficial costuma liberar só 30 s (`format_id` com `preview`): não pegue o primeiro.
 - **A consulta de metadados usa o cliente padrão.** Fixar um cliente ali quebra com "Requested format
   is not available": nem todo cliente enxerga todos os formatos. Só o download varia.
 - **`yt-dlp -o -` canalizado para o ffmpeg não funciona**: o formato sai fragmentado e o ffmpeg não lê
@@ -455,6 +473,9 @@ Navegador (`os/apps/browser.lua`):
     Lua do emulador recusa operador de bit em float, enquanto no CC todo número é double. Por isso o
     self-check do `netx` confere SHA-1 e HMAC contra **valor conhecido** (FIPS 180-1 e RFC 2202), não
     contra si mesmo: implementação errada assina e confere com ela própria sem reclamar de nada.
+- `node tools/layout.js [fotos]` — abre todo app em 51x19, 80x30 e 26x20 (normal, cheia e pequena) e acusa
+  widget fora da janela, controle em cima de outro e texto que não cabe. Rode depois de mexer em interface:
+  tem de dar zero. `fotos` grava as telas em `tools/shots/`.
 - `node tools/debug.js os/apps/files.lua [36x10] [12,18] [fake]` — abre um app no emulador: tamanho de tela, cliques, e `fake` instala um reator do Powah de mentira (`tools/test/fake-reactor.lua`) para conferir o painel com dados variando.
 - `node tools/emu/emu.js --show` — boota o OS de verdade e imprime a tela final; bom para conferir layout.
 - `node tools/svg.js <arquivo.svg>` — converte SVG para o formato vetorial de `os/lib/vector` em `os/share/vectors/`. Le viewBox, rect, circle, polygon e path com M/L/H/V/Z; **nao le** transform, curva nem grupo (achate no editor antes).

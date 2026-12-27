@@ -32,6 +32,13 @@ continuar ouvindo enquanto usa outra coisa.
 E como qualquer app, o tocador pode ir para um monitor: botao direito no
 botao dele na barra de tarefas.
 
+## Quando o YouTube recusa
+
+As vezes o YouTube passa a pedir login para quase todo video. A musica
+continua: o relay procura no SoundCloud pelo **nome** que voce digitou
+ou pelo titulo do **link** que voce colou. Pode vir uma versao
+diferente da que voce esperava; confira o titulo na fila.
+
 ## Por que precisa do relay
 
 O computador do Minecraft nao fala com o YouTube. Ele nao teria como: nao

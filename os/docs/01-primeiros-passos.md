@@ -46,6 +46,14 @@ shell.
 Nem todo programa tem icone na area de trabalho. Notas, Calculadora,
 Relogio, Controle remoto e Atualizar OS ficam so no menu.
 
+## Janelas
+
+- Arraste pela barra de titulo para mover
+- Clique duplo na barra de titulo maximiza, e outro restaura
+- O x fecha o programa na hora: salve antes o que quiser guardar
+- Na barra de baixo cada programa tem um botao, na ordem em que abriu.
+  Se nao couberem todos, o ultimo vira +N e abre o Tarefas
+
 ## Teclado
 
 O sistema inteiro funciona sem mouse.

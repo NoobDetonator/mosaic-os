@@ -46,6 +46,42 @@ update.recover()
 check(read("/os/regression.txt")=="new","recuperacao de queda restaura backup")
 fs.delete("/os/regression.txt")
 
+-- Pacotes. Lista de mentira: aqui o /os e' a pasta do repositorio, e tirar um pacote de
+-- verdade apagaria o codigo-fonte dele.
+local realPacks=update.packs
+local fake={{id="um",name="Um",files={"os/reg-um.txt","os/reg-comum.txt"}},
+    {id="dois",name="Dois",files={"os/reg-dois.txt","os/reg-comum.txt"}}}
+update.packs=function() return fake end
+local function entry(p,opt) return {path=p,size=3,sha1=update.sha1("new"),optional=opt} end
+manifest={version="test",packs=fake,files={entry("os/reg-base.txt"),entry("os/reg-um.txt",true),
+    entry("os/reg-dois.txt",true),entry("os/reg-comum.txt",true)}}
+local baixou=0
+update.fetch=function(_,p)
+    if p=="manifest.json" then return textutils.serialiseJSON(manifest) end
+    baixou=baixou+1
+    return "new"
+end
+check(#update.prepare("https://example.invalid").files==1,"sem pedir, so' o sistema")
+check(not pcall(update.prepare,"https://example.invalid",{tres=true}),"pacote desconhecido e' recusado")
+check(update.apply(update.prepare("https://example.invalid",{um=true})),"instala o pacote pedido")
+check(read("/os/reg-comum.txt")=="new" and not fs.exists("/os/reg-dois.txt"),"pacote traz a lib comum e so' ela")
+baixou=0
+check(#update.prepare("https://example.invalid").files==0 and baixou==0,"o que esta igual nao e' baixado")
+put("/os/reg-um.txt","old")
+check(#update.prepare("https://example.invalid").files==1,"pacote instalado se atualiza sem pedir")
+put("/os/reg-dois.txt","new")
+update.removePack("um")
+check(not fs.exists("/os/reg-um.txt") and fs.exists("/os/reg-comum.txt"),"tirar poupa a lib que outro pacote usa")
+update.removePack("dois")
+check(not fs.exists("/os/reg-dois.txt") and not fs.exists("/os/reg-comum.txt"),"o ultimo leva a lib comum")
+check(fs.exists("/os/reg-base.txt"),"tirar pacote nao mexe no sistema")
+fs.delete("/os/reg-base.txt")
+update.fetch=oldFetch
+update.packs=realPacks
+for _,p in ipairs(update.packs()) do
+    for _,f in ipairs(p.files) do assert(fs.exists("/"..f),"packs.json cita "..f) end
+end
+
 local root=term.current()
 local wm=require("kernel.wm")
 local proc=require("kernel.proc")

@@ -19,7 +19,7 @@ registry.builtin = {
     { id = "help", name = "Ajuda", icon = "?", color = colors.lightBlue, desktop = true, path = "/os/apps/help.lua" },
     { id = "notes", name = "Notas", icon = "No", color = colors.lime, path = "/os/apps/notes.lua" },
     { id = "calc", name = "Calculadora", icon = "+-", color = colors.cyan, path = "/os/apps/calc.lua", w = 50, h = 17 },
-    { id = "clock", name = "Relogio", icon = "()", color = colors.blue, path = "/os/apps/clock.lua" },
+    { id = "clock", name = "Relogio", icon = "()", color = colors.blue, path = "/os/apps/clock.lua", w = 26, h = 10 },
     -- Janela mais larga que o padrao: o titulo de uma musica do YouTube e' longo, e cortado
     -- ao meio nao da para saber o que esta na fila.
     { id = "music", name = "Musica", icon = "Mu", color = colors.magenta, path = "/os/apps/music.lua", w = 46, h = 14 },
@@ -179,6 +179,20 @@ end
 function registry.seed()
     local seeded = fsx.readJSON(registry.SEED_FILE, {}) or {}
     local changed = false
+    -- Programa que saiu do disco leva os atalhos junto e e' esquecido, para o atalho voltar se
+    -- ele for reinstalado. Sem isto sobrava icone que so' sabia dizer "nao existe mais".
+    for _, a in ipairs(registry.builtin) do
+        if seeded[a.id] and a.path and not fs.exists(a.path) then
+            for _, dir in ipairs({ registry.DESKTOP_DIR, registry.PROGRAMS_DIR }) do
+                for _, name in ipairs(fs.isDir(dir) and fs.list(dir) or {}) do
+                    local spec = shortcut.read(dir .. "/" .. name)
+                    if spec and spec.app == a.id then fs.delete(dir .. "/" .. name) end
+                end
+            end
+            seeded[a.id] = nil
+            changed = true
+        end
+    end
     local function put(id, dir, spec)
         if seeded[id] then return end
         if fs.isDir(dir) and shortcut.create(dir, spec) then

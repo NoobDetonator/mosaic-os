@@ -1,16 +1,71 @@
 {
   "name": "Mosaic OS",
   "version": "0.2.0",
+  "packs": [
+    {
+      "id": "reactor",
+      "name": "Reator (Powah)",
+      "files": [
+        "os/apps/reactor.lua",
+        "os/lib/powah.lua",
+        "os/lib/chart.lua",
+        "os/lib/shade.lua",
+        "os/docs/09-reator.md",
+        "os/share/icons/reactor.nfp"
+      ]
+    },
+    {
+      "id": "geo",
+      "name": "Prospeccao",
+      "files": [
+        "os/apps/geo.lua",
+        "os/lib/geo.lua",
+        "os/lib/geo3d.lua",
+        "os/lib/shade.lua",
+        "os/docs/14-prospeccao.md"
+      ]
+    },
+    {
+      "id": "turtle",
+      "name": "Turtle",
+      "files": [
+        "os/apps/turtle.lua",
+        "os/lib/turtlex.lua",
+        "os/share/icons/turtle.nfp"
+      ]
+    },
+    {
+      "id": "browser",
+      "name": "Navegador",
+      "files": [
+        "os/apps/browser.lua",
+        "os/docs/12-navegador.md"
+      ]
+    },
+    {
+      "id": "extras",
+      "name": "Demos 3D",
+      "files": [
+        "os/demos/cubo.lua",
+        "os/demos/modelo.lua",
+        "os/demos/terreno.lua",
+        "os/lib/shade.lua",
+        "os/share/models/casa.lua",
+        "os/share/models/monkey.lua"
+      ]
+    }
+  ],
   "files": [
     {
       "path": "os/apps/browser.lua",
-      "sha1": "877f09d8d74bc6744e6c106151642321c13a95f4",
-      "size": 6920
+      "sha1": "ce11d613adf8c2f88073203337e336711b00cf9e",
+      "size": 6904,
+      "optional": true
     },
     {
       "path": "os/apps/calc.lua",
-      "sha1": "716b55ee3a1922e61c560418b6ae1482c0258dd8",
-      "size": 31635
+      "sha1": "5ea3777b28056a0d092c974c5365f2612b111f95",
+      "size": 32099
     },
     {
       "path": "os/apps/clock.lua",
@@ -19,8 +74,8 @@
     },
     {
       "path": "os/apps/cluster.lua",
-      "sha1": "3e0e8dcd449a5cc39cc50f374ab0cd76dcbdbcd1",
-      "size": 20214
+      "sha1": "544173f45b95c3ef441a0d9b8bd6e0c2cde8eeca",
+      "size": 20152
     },
     {
       "path": "os/apps/desktop.lua",
@@ -45,7 +100,8 @@
     {
       "path": "os/apps/geo.lua",
       "sha1": "9f3745a971fb73e856c63de10866a3ccdb3c7a1c",
-      "size": 20468
+      "size": 20468,
+      "optional": true
     },
     {
       "path": "os/apps/help.lua",
@@ -64,13 +120,13 @@
     },
     {
       "path": "os/apps/music.lua",
-      "sha1": "05a1777a3c90245424945b9efe59f11b27efc8f4",
-      "size": 5130
+      "sha1": "bd370666a1efb19156c0f8005cfc3ac296fbcac1",
+      "size": 5051
     },
     {
       "path": "os/apps/netcenter.lua",
-      "sha1": "b4e2f789ec0c72589532f986db4d8f9defe9a87d",
-      "size": 5133
+      "sha1": "90153d64d3fb8ef81d97bcceaf0216717ef01cf5",
+      "size": 5119
     },
     {
       "path": "os/apps/notes.lua",
@@ -79,48 +135,50 @@
     },
     {
       "path": "os/apps/periph.lua",
-      "sha1": "afc3efe3aef8ba536d4652da647a369a5da94a33",
-      "size": 4588
+      "sha1": "c42a7bf2bd4f1d01bb85f061919344f6f9bdf6a0",
+      "size": 4573
     },
     {
       "path": "os/apps/pkg.lua",
-      "sha1": "6bab13598abfd5d829ee1d7227a284545e160856",
-      "size": 2145
+      "sha1": "6e90cdf0e31b121f92af56e68de25a58c2f4eafe",
+      "size": 3107
     },
     {
       "path": "os/apps/reactor.lua",
-      "sha1": "7d6d6cc7d90d93153609137917239ce20701efee",
-      "size": 42442
+      "sha1": "8cd1139bc631a2fb2b44a2cde73e2ffe9ad7ea71",
+      "size": 42542,
+      "optional": true
     },
     {
       "path": "os/apps/registry.lua",
-      "sha1": "f4125a1350ef3603c7c823067ff95f6f9e4a9a81",
-      "size": 10512
+      "sha1": "4037a8497955e0610212977084af5a220e8290a0",
+      "size": 11257
     },
     {
       "path": "os/apps/remote.lua",
-      "sha1": "31c86c3bdf4b01ccb53887e0efa2ee6ce513474e",
-      "size": 2575
+      "sha1": "bbc0770f89cdb95c7dc37e0b82ddf9f00784c21b",
+      "size": 2526
     },
     {
       "path": "os/apps/settings.lua",
-      "sha1": "82b877084e160b5eaac9af2b1a38c36fd6dbef76",
-      "size": 12035
+      "sha1": "8ce484d1289b77056cd3a9c7955ec0043bd6541d",
+      "size": 11717
     },
     {
       "path": "os/apps/taskman.lua",
-      "sha1": "f2065bd574c0f35aef7319799e33564f83f41a0c",
-      "size": 2253
+      "sha1": "e1afc5255461605acebe2b4c6c823a09bcb4b600",
+      "size": 2206
     },
     {
       "path": "os/apps/turtle.lua",
       "sha1": "7e205b13e8c73ab562373d32c428e1d9c4aa5bee",
-      "size": 4883
+      "size": 4883,
+      "optional": true
     },
     {
       "path": "os/boot.lua",
-      "sha1": "0c38f9c6955a81e6fb0bfb68885f718529f9de7b",
-      "size": 5432
+      "sha1": "39f671c5bbaf573ea7e608c08c401a1c8aa48644",
+      "size": 5469
     },
     {
       "path": "os/demos/cubo.lua",
@@ -142,13 +200,13 @@
     },
     {
       "path": "os/docs/01-primeiros-passos.md",
-      "sha1": "deb82d719413c889c86b2e053539cca5a324b31a",
-      "size": 3609
+      "sha1": "adcb14bc8e45df46b7e12ffbe17f6aa8722e75d5",
+      "size": 3920
     },
     {
       "path": "os/docs/02-aplicativos.md",
-      "sha1": "da3468365e850367f1de8581d1c79b8c9fce161c",
-      "size": 2611
+      "sha1": "6aa00fe9df4f165bd70df3da8cc18e25b6ee2ba3",
+      "size": 2838
     },
     {
       "path": "os/docs/03-rede-e-relay.md",
@@ -183,12 +241,13 @@
     {
       "path": "os/docs/09-reator.md",
       "sha1": "a018ee6a5e0239dd091d96335a334452769065b6",
-      "size": 4681
+      "size": 4681,
+      "optional": true
     },
     {
       "path": "os/docs/10-som-e-musica.md",
-      "sha1": "b8489073afe1def02834211dfeda1d9e41575b4f",
-      "size": 2501
+      "sha1": "9b51f62d0067e3711eaa483af9995882c96f5382",
+      "size": 2793
     },
     {
       "path": "os/docs/11-telas-e-monitores.md",
@@ -198,17 +257,19 @@
     {
       "path": "os/docs/12-navegador.md",
       "sha1": "c2e28b0251e65c4aa60fc1356192c83a35779206",
-      "size": 2317
+      "size": 2317,
+      "optional": true
     },
     {
       "path": "os/docs/13-cluster.md",
-      "sha1": "38c41428bb05f1fabc718475b838174c81fb4640",
-      "size": 4193
+      "sha1": "9678f7160b97045c3b17d398b20ce6b3a54ac609",
+      "size": 4432
     },
     {
       "path": "os/docs/14-prospeccao.md",
       "sha1": "faa42ae6970dc7e64f9c78603345dc1507a1e467",
-      "size": 2393
+      "size": 2393,
+      "optional": true
     },
     {
       "path": "os/kernel/draw.lua",
@@ -222,8 +283,8 @@
     },
     {
       "path": "os/kernel/proc.lua",
-      "sha1": "5224072f26be2a90096ef8105fae5af1294616ae",
-      "size": 28225
+      "sha1": "e34d76bc35533e6fb7ad8dfd7ac7e777259feaf8",
+      "size": 29834
     },
     {
       "path": "os/kernel/runner.lua",
@@ -237,13 +298,13 @@
     },
     {
       "path": "os/kernel/ui.lua",
-      "sha1": "780df2b63d02a372766c97f85aef4231ff6f9ec9",
-      "size": 51376
+      "sha1": "eae5809c5a6c5c5ee7bdd5f14fec761e2f78a08b",
+      "size": 52165
     },
     {
       "path": "os/kernel/wm.lua",
-      "sha1": "d5c6c458599e8433594f78e1d81803a1eb48b2d5",
-      "size": 15497
+      "sha1": "f26bd00a6bcc72b161397346616adb29cce50474",
+      "size": 17097
     },
     {
       "path": "os/lib/audio.lua",
@@ -253,7 +314,8 @@
     {
       "path": "os/lib/chart.lua",
       "sha1": "2d0f82d0a07f4d3fc221e4b1ec7c58927e318880",
-      "size": 7825
+      "size": 7825,
+      "optional": true
     },
     {
       "path": "os/lib/clip.lua",
@@ -262,8 +324,8 @@
     },
     {
       "path": "os/lib/cluster.lua",
-      "sha1": "df0e98def1e4efb70cd6717b2753fe2282371100",
-      "size": 19844
+      "sha1": "44ab83e978d27547e834ded1d240d665cea6d5aa",
+      "size": 20803
     },
     {
       "path": "os/lib/create.lua",
@@ -288,12 +350,14 @@
     {
       "path": "os/lib/geo.lua",
       "sha1": "092ba51e0e6b646a03f105458f7aa232128f84d1",
-      "size": 10552
+      "size": 10552,
+      "optional": true
     },
     {
       "path": "os/lib/geo3d.lua",
       "sha1": "a044a84a7388c60fda87a87c810a38a71a658dd0",
-      "size": 11856
+      "size": 11856,
+      "optional": true
     },
     {
       "path": "os/lib/hal.lua",
@@ -343,7 +407,8 @@
     {
       "path": "os/lib/powah.lua",
       "sha1": "734f3dac933c429d5ad51bc7271ad07e41046f7b",
-      "size": 19963
+      "size": 19963,
+      "optional": true
     },
     {
       "path": "os/lib/props.lua",
@@ -353,7 +418,8 @@
     {
       "path": "os/lib/shade.lua",
       "sha1": "9930f757358221f4156891673f0b43f794e715d0",
-      "size": 13303
+      "size": 13303,
+      "optional": true
     },
     {
       "path": "os/lib/shortcut.lua",
@@ -373,12 +439,13 @@
     {
       "path": "os/lib/turtlex.lua",
       "sha1": "7fa9816a427764eb33b846ecbbdcf1c188f09291",
-      "size": 16159
+      "size": 16159,
+      "optional": true
     },
     {
       "path": "os/lib/update.lua",
-      "sha1": "72822ffc82a6c3d7c99f5dbce881ca433e5df2eb",
-      "size": 7268
+      "sha1": "24b96dfb577b5f7c43aea8c08a51251fcfc28c9b",
+      "size": 9425
     },
     {
       "path": "os/lib/vector.lua",
@@ -493,7 +560,8 @@
     {
       "path": "os/share/icons/reactor.nfp",
       "sha1": "b0e2f59e8ee7e42c6558a47f50429202fae3cc8e",
-      "size": 156
+      "size": 156,
+      "optional": true
     },
     {
       "path": "os/share/icons/remote.nfp",
@@ -518,7 +586,8 @@
     {
       "path": "os/share/icons/turtle.nfp",
       "sha1": "d0327a5d225e2c3f6cfebe26df7a9ce80452b795",
-      "size": 156
+      "size": 156,
+      "optional": true
     },
     {
       "path": "os/share/models/casa.lua",
@@ -531,6 +600,11 @@
       "sha1": "6b4163c36a8def607708aea0a3ef790dfd4e4db4",
       "size": 33086,
       "optional": true
+    },
+    {
+      "path": "os/share/packs.json",
+      "sha1": "3ee2fb4239179592e29b9ba7febd9312f76cd18f",
+      "size": 827
     },
     {
       "path": "os/share/vectors/logo.lua",

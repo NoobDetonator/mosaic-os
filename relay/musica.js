@@ -94,7 +94,7 @@ function corre(cmd, args, opts) {
 
 function erroYtDlp(acao, erro) {
   if (YOUTUBE_LOGIN.test(erro.message)) {
-    return 'YouTube exige login para este video.';
+    return 'YouTube recusou. Digite o nome da musica.';
   }
   return 'yt-dlp ' + acao + ': ' + erro.message;
 }
@@ -164,6 +164,46 @@ async function buscaTitulo(alvo) {
   return typeof titulo === 'string' ? titulo.trim().slice(0, 120) : '';
 }
 
+// Palavras que marcam versao alterada. So' desempatam: quem digita "remix" recebe remix.
+const VERSOES = ['remix', 'slowed', 'sped', 'speed', 'reverb', 'edit', 'cover', 'nightcore', 'karaoke', 'live',
+  'bootleg', 'boost', 'boosted', 'mashup', 'flip', 'instrumental'];
+
+// O perfil oficial costuma liberar so' uma amostra de 30 s, que o yt-dlp marca com "preview".
+function escolheFaixa(entradas, termo) {
+  const consulta = palavras(termo);
+  const servem = (entradas || []).filter((e) => e && e.format_id
+    && !e.format_id.includes('preview') && e.duration <= MAX_SEGUNDOS);
+  const original = servem.find((e) => {
+    const nome = palavras(e.title + ' ' + e.uploader);
+    return consulta.every((p) => nome.includes(p))
+      && !VERSOES.some((v) => nome.includes(v) && !consulta.includes(v));
+  });
+  return original || servem[0] || null;
+}
+
+// O oEmbed e' a API publica que os sites usam para incorporar video: da' titulo e canal sem login.
+async function videoDoLink(url) {
+  const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(url),
+    { signal: AbortSignal.timeout(8000) });
+  return r.ok ? r.json() : null;
+}
+
+// "Artista - Musica (Official Video) [HD] ft. Fulano" -> "Artista - Musica". O parentese fica
+// quando diz a versao, e o canal entra quando o titulo nao traz o artista.
+function termoDoVideo(titulo, canal) {
+  const limpo = titulo
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, (m) => (palavras(m).some((p) => VERSOES.includes(p)) ? m : ' '))
+    .replace(/\s(ft|feat)\b.*$/i, '').replace(/\s+/g, ' ').trim();
+  if (/\s[-–—]\s/.test(limpo)) return limpo;
+  return (canal || '').replace(/\s*(- Topic|VEVO|Official)$/i, '') + ' ' + limpo;
+}
+
+async function buscaSoundCloud(termo) {
+  const json = await corre('yt-dlp', ['--dump-single-json', '--no-warnings',
+    '--ignore-no-formats-error', '--socket-timeout', '8', 'scsearch10:' + termo]);
+  return escolheFaixa(JSON.parse(json).entries, termo);
+}
+
 // Acha o arquivo que o yt-dlp acabou de gravar. O nome traz a extensao do formato que ele
 // escolheu (webm, m4a, opus...), que so' se sabe depois.
 function achaBaixado(id) {
@@ -193,22 +233,30 @@ async function prepara(id, alvo) {
       }
     }
   } catch (e) {
-    // A busca por nome pode retornar o titulo mesmo quando o YouTube recusa o video.
-    if (alvo.startsWith(BUSCA_YOUTUBE) && YOUTUBE_LOGIN.test(e.message)) {
-      const titulo = await buscaTitulo(alvo).catch(() => '');
-      if (titulo) {
-        const faixa = procuraCache(titulo, true);
-        if (faixa) {
-          job.faixa = faixa;
-          job.estado = 'pronto';
-          return;
-        }
-        job.erro = 'YouTube exige login: ' + titulo;
-      }
+    const porNome = alvo.startsWith(BUSCA_YOUTUBE);
+    const recusado = YOUTUBE_LOGIN.test(e.message);
+    const video = recusado && !porNome ? await videoDoLink(alvo).catch(() => null) : null;
+    if (!recusado || !(porNome || video?.title)) {
+      job.estado = 'erro';
+      job.erro = erroYtDlp('falhou na consulta', e);
+      return;
     }
-    job.estado = 'erro';
-    job.erro = job.erro || erroYtDlp('falhou na consulta', e);
-    return;
+    // A busca por nome pode retornar o titulo mesmo quando o YouTube recusa o video.
+    const titulo = porNome ? await buscaTitulo(alvo).catch(() => '') : '';
+    const faixa = porNome ? titulo && procuraCache(titulo, true)
+      : procuraCache(video.title + ' ' + video.author_name);
+    if (faixa) {
+      job.faixa = faixa;
+      job.estado = 'pronto';
+      return;
+    }
+    // Quando o YouTube pede login, pede para quase todo video: a busca segue em outro site.
+    const termo = porNome ? alvo.slice(BUSCA_YOUTUBE.length) : termoDoVideo(video.title, video.author_name);
+    info = await buscaSoundCloud(termo).catch(() => null);
+    if (!info) {
+      job.estado = 'erro'; job.erro = 'YouTube pede login e o SoundCloud nao achou.';
+      return;
+    }
   }
 
   job.titulo = String(info.title || '').slice(0, 120);
@@ -326,4 +374,4 @@ function bloco(id, n) {
   }
 }
 
-module.exports = { resolve, bloco, dependencias, BLOCO, TAXA, CACHE_DIR };
+module.exports = { resolve, bloco, dependencias, escolheFaixa, termoDoVideo, BLOCO, TAXA, CACHE_DIR };

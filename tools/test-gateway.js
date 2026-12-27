@@ -138,6 +138,27 @@ eq(musica.BLOCO, 16 * 1024, 'o pedaco tem que ser de 16 KiB');
 eq(musica.BLOCO * 8, 128 * 1024, 'o pedaco tem que dar exatamente o maximo do playAudio');
 eq(musica.TAXA, 48000, 'o alto-falante do CC toca a 48 kHz');
 
+// A escolha no SoundCloud. Os casos sao resultados reais de 24/12/2026.
+const sc = (title, uploader, duration, format_id = 'hls_aac_160k') => ({ title, uploader, duration, format_id });
+const sweden = [
+  sc('Sweden', 'C418', 30, 'http_mp3_1_0_preview'),
+  sc('C418 - Sweden (Slowed)', 'melih efe', 317),
+  sc('wormfood (c418)', 'tazparis', 94),
+  sc('C418 - Sweden', 'Robin Sturegren', 48),
+];
+eq(musica.escolheFaixa(sweden, 'c418 sweden')?.uploader, 'Robin Sturegren', 'devia pular amostra, versao alterada e outra musica');
+eq(musica.escolheFaixa(sweden, 'c418 sweden slowed')?.uploader, 'melih efe', 'quem pede slowed recebe slowed');
+eq(musica.escolheFaixa(sweden, 'c418 swedem')?.uploader, 'melih efe', 'sem nome exato, vale o primeiro que toca inteiro');
+eq(musica.escolheFaixa([null, sweden[0], sc('Uma hora', 'x', 3600), { title: 'sem formato' }], 'sweden'), null,
+  'so amostra, faixa longa demais ou sem formato: nao ha o que tocar');
+
+// O titulo do link vira termo de busca. Titulos reais do YouTube.
+eq(musica.termoDoVideo('Red Hot Chili Peppers - Californication (Official Music Video) [HD]', 'x'),
+  'Red Hot Chili Peppers - Californication', 'o enfeite do titulo devia sair');
+eq(musica.termoDoVideo('Luis Fonsi - Despacito ft. Daddy Yankee', 'LuisFonsiVEVO'), 'Luis Fonsi - Despacito', 'o convidado devia sair');
+eq(musica.termoDoVideo('One More Time (Official Video)', 'Daft Punk - Topic'), 'Daft Punk One More Time', 'sem artista no titulo, entra o canal');
+eq(musica.termoDoVideo('C418 - Sweden (Slowed)', 'x'), 'C418 - Sweden (Slowed)', 'a versao pedida devia ficar');
+
 // Um arquivo de mentira, para exercitar a divisao sem precisar de yt-dlp nem ffmpeg (que
 // nem sempre estao instalados). Dois pedacos e meio: cobre o comeco, o meio e a sobra.
 fsx.mkdirSync(musica.CACHE_DIR, { recursive: true });

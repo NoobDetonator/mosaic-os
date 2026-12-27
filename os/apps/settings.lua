@@ -64,7 +64,7 @@ y = y + 4
 -- O aviso de "sem alto-falante" e' medido na hora de abrir, e nao um palpite: sem ele a
 -- pessoa mexe no volume e acha que quebrou alguma coisa.
 local audio = mosaic.lib("audio")
-inner = group(y, 2, "Som")
+inner = group(y, 2, audio.has() and "Som" or "Som (sem alto-falante)")
 f:add(ui.checkbox {
     x = INSET, y = inner, text = "Sons do sistema",
     checked = settings.get("mosaic.som.enabled") ~= false,
@@ -83,12 +83,6 @@ f:add(ui.dropdown {
         save()
         audio.sfx("abrir")
     end,
-})
-f:add(ui.label {
-    x = INSET + 19, y = inner + 1, w = -(INSET + 20),
-    -- Curto de proposito: sobram ~20 colunas depois do seletor de volume na janela padrao,
-    -- e "sem alto-falante ao lado" saia cortado no meio da palavra.
-    text = audio.has() and "" or "sem alto-falante", fg = theme.mutedFg,
 })
 y = y + 4
 
@@ -181,10 +175,10 @@ local netHint = f:add(ui.label { x = INSET, y = inner + 3, w = -INSET - 1, text 
 -- a um campo que nem existia na tela.
 local function atualizaDicaRede(v)
     if (v or "") == "" then
-        netHint.text = "Sem senha: so responde consulta"
+        netHint.text = "Sem senha: so consulta"
         netHint.fg = colors.orange
     else
-        netHint.text = "Com senha: aceita comando remoto"
+        netHint.text = "Senha: aceita comandos"
         netHint.fg = theme.mutedFg
     end
 end
@@ -211,8 +205,8 @@ inner = group(y, 4, "Cluster")
 local dicaCluster
 local function atualizaDicaCluster()
     local mestre = settings.get("mosaic.cluster.role") == "mestre"
-    dicaCluster.text = mestre and "Mestre recolhe a frota. So UM por rede."
-        or "No: bate ponto para o mestre sozinho."
+    dicaCluster.text = mestre and "So UM mestre por rede."
+        or "No: avisa o mestre."
     dicaCluster.fg = mestre and colors.orange or theme.mutedFg
     f.dirty = true
 end

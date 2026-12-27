@@ -75,7 +75,7 @@ local function atualiza()
         papel, cluster.group(), eu, netx.name())
 
     if not mosaic.clusterNodes then
-        recado.text = "Servico de rede desligado. Ligue em Configuracoes e reinicie."
+        recado.text = "Rede desligada. Ligue em Config."
         lista:setItems({})
         status.text = " Sem netd."
         f.dirty = true
@@ -106,8 +106,8 @@ local function atualiza()
     elseif #nos == 0 then
         recado.fg = theme.mutedFg
         recado.text = papel == "mestre"
-            and "Nenhum no bateu ponto ainda. Cada no aparece sozinho em ate 5s."
-            or "Este computador e' um no. A frota aparece no mestre."
+            and "Nenhum no ainda. Eles aparecem em ate 5s."
+            or "Este e' um no. A frota aparece no mestre."
     else
         recado.fg = theme.mutedFg
         recado.text = ""

@@ -75,6 +75,11 @@ senha se tiver sido configurada.
 Compara os arquivos daqui com o repositorio e baixa so o que mudou.
 Clique em Verificar, depois em Atualizar. Reinicie no fim.
 
+O botao Programas instala e remove o que nao vem no sistema basico:
+reator, prospeccao, turtle, navegador e demos 3D. Assim cada maquina
+carrega so o que usa. Remover libera o espaco na hora; os seus arquivos
+nao sao tocados.
+
 ## Papel de parede
 
 Aponte para um .nfp em Config. Uma imagem do tamanho da tela em

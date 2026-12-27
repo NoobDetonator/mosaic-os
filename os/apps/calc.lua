@@ -185,9 +185,21 @@ aba("Blocos", "blocos")
 aba("Grafico", "grafico")
 aba("Baus", "baus")
 aba("Create", "create")
+-- Janela estreita: nome curto e sem vao, senao as ultimas abas saem da tela.
+local navFull = navX - 2
+abas[1].onLayout = function(_, W)
+    local curto, x = W < navFull, 1
+    for _, b in ipairs(abas) do
+        b.nome = b.nome or b.text
+        b.text = curto and b.nome:sub(1, 3) or b.nome
+        b.x, b.w = x, #b.text + 2
+        x = x + b.w + (curto and 0 or 1)
+    end
+end
 
 estado = f:add(ui.label { x = 1, bottom = 1, w = "fill", text = "", tab = "conta",
     bg = theme.taskbarBg, fg = theme.taskbarFg })
+estado.onLayout = function() refreshStatus() end     -- o RAD/DEG acompanha a borda
 f:add(ui.label { x = 1, bottom = 2, text = ">", tab = "conta" })
 box = f:add(ui.textbox { x = 3, bottom = 2, w = -3, tab = "conta",
     placeholder = "digite a conta e aperte Enter", onEnter = evaluate })

@@ -139,6 +139,13 @@ It reads its own manifest, asks a node for its `inventory` (path → SHA-1), and
 that differ. Then it reboots the node, because `mosaic.lib` caches modules and a freshly written
 `.lua` has no effect until then.
 
+**Packs belong to the machine, not to the fleet.** The reactor panel, prospecting, the turtle panel
+and the browser are optional (`os/share/packs.json`), and `cluster.diferenca` ignores them in both
+directions: the master does not push a pack to a node that lacks it, and does not list a node's own
+pack as a leftover — otherwise "Limpar" would delete the reactor panel from the computer that runs
+the reactor. When master and node both have a pack, it is kept in sync like any other file. A pack
+the master lacks is updated on the node itself, through **Atualizar OS**.
+
 **SHA-1 in Lua is fast enough for the whole system**, which was not obvious. The plan assumed it
 would be too slow and proposed comparing version + size instead. Measured on the server (CC:T
 1.101.3): **341 KB/s**, so **1.8 s** of CPU for the system's 605 KB and **147 ms** for the largest
