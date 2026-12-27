@@ -2,7 +2,7 @@
   "name": "mosaic-relay",
   "version": "0.1.0",
   "private": true,
-  "description": "Relay do Mosaic OS: ponte entre computadores do CC:Tweaked e o mundo fora do jogo",
+  "description": "Mosaic OS relay: a bridge between CC:Tweaked computers and the world outside the game",
   "main": "relay.js",
   "scripts": {
     "start": "node relay.js",

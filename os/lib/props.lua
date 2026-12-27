@@ -1,5 +1,4 @@
--- Janela de propriedades de um arquivo, pasta ou atalho.
--- Usada pelo Arquivos, pela area de trabalho e pelo menu Iniciar.
+-- Properties window of a file, folder or shortcut. Used by Files, the desktop and the Start menu.
 local fsx = require("lib.fsx")
 local strutil = require("lib.strutil")
 local shortcut = require("lib.shortcut")
@@ -12,39 +11,39 @@ local function stamp(ms)
     return ok and s or nil
 end
 
--- Devolve { {rotulo, valor}, ... }. Separado do desenho para dar para testar sem tela.
+-- Returns { {label, value}, ... }. Separate from the drawing so it can be tested without a screen.
 function props.lines(path, spec)
     local out = {}
     local function row(label, value) if value then out[#out + 1] = { label, tostring(value) } end end
 
     local isDir = fs.isDir(path)
-    row("Nome", shortcut.displayName(path, spec))
-    row("Local", "/" .. fs.getDir(path))
+    row("Name", shortcut.displayName(path, spec))
+    row("Location", "/" .. fs.getDir(path))
 
     if spec then
-        row("Tipo", "Atalho")
-        if spec.app then row("Abre", "app " .. tostring(spec.app)) end
+        row("Type", "Shortcut")
+        if spec.app then row("Opens", "app " .. tostring(spec.app)) end
         if spec.path then
-            row("Alvo", "/" .. fs.combine(spec.path, ""))
-            if not fs.exists(spec.path) then row("Aviso", "o alvo nao existe mais") end
+            row("Target", "/" .. fs.combine(spec.path, ""))
+            if not fs.exists(spec.path) then row("Notice", "the target no longer exists") end
         end
-        if spec.args and #spec.args > 0 then row("Argumentos", table.concat(spec.args, " ")) end
+        if spec.args and #spec.args > 0 then row("Arguments", table.concat(spec.args, " ")) end
     elseif isDir then
         local n = 0
         for _ in ipairs(fs.list(path)) do n = n + 1 end
-        row("Tipo", "Pasta")
-        row("Conteudo", n .. (n == 1 and " item" or " itens"))
-        row("Tamanho", strutil.bytes(fsx.treeSize(path)))
+        row("Type", "Folder")
+        row("Contents", n .. (n == 1 and " item" or " items"))
+        row("Size", strutil.bytes(fsx.treeSize(path)))
     else
-        row("Tipo", (path:lower():match("%.([^.]+)$") or "arquivo"):upper())
-        row("Tamanho", strutil.bytes(fs.getSize(path)))
+        row("Type", (path:lower():match("%.([^.]+)$") or "file"):upper())
+        row("Size", strutil.bytes(fs.getSize(path)))
     end
 
-    row("Somente leitura", fs.isReadOnly(path) and "sim" or "nao")
-    local ok, attr = pcall(fs.attributes, path)   -- fs.attributes so' existe do CC:T 1.87 pra ca
+    row("Read-only", fs.isReadOnly(path) and "yes" or "no")
+    local ok, attr = pcall(fs.attributes, path)   -- fs.attributes only exists since CC:T 1.87
     if ok and type(attr) == "table" then
-        row("Modificado", stamp(attr.modified or attr.modification))
-        row("Criado", stamp(attr.created or attr.creation))
+        row("Modified", stamp(attr.modified or attr.modification))
+        row("Created", stamp(attr.created or attr.creation))
     end
     return out
 end
@@ -52,7 +51,7 @@ end
 function props.show(path, spec)
     local ui = mosaic.ui
     local theme = mosaic.theme
-    if not fs.exists(path) then ui.msgbox("Esse item nao existe mais.", "Propriedades") return end
+    if not fs.exists(path) then ui.msgbox("That item no longer exists.", "Properties") return end
 
     local rows = props.lines(path, spec)
     local W = term.current().getSize()
@@ -61,7 +60,7 @@ function props.show(path, spec)
     for _, r in ipairs(rows) do labelW = math.max(labelW, #r[1]) end
 
     ui.dialog {
-        w = w, h = #rows + 5, title = "Propriedades",
+        w = w, h = #rows + 5, title = "Properties",
         build = function(form, dlg)
             form:add(ui.group { x = 1, y = dlg.contentY, w = dlg.w, h = #rows + 2,
                 text = shortcut.displayName(path, spec) })
@@ -86,20 +85,20 @@ function props.demo()
     local rows = props.lines(path)
     local seen = {}
     for _, r in ipairs(rows) do seen[r[1]] = r[2] end
-    assert(seen["Nome"] == "propsdemo.txt", "nome errado nas propriedades")
-    assert(seen["Tipo"] == "TXT", "tipo deveria vir da extensao")
-    assert(seen["Somente leitura"] == "nao", "arquivo em /os/var nao e somente leitura")
+    assert(seen["Name"] == "propsdemo.txt", "wrong name in the properties")
+    assert(seen["Type"] == "TXT", "the type should come from the extension")
+    assert(seen["Read-only"] == "no", "a file in /os/var is not read-only")
     fs.delete(path)
 
     local dirRows = props.lines("/os/var")
     local kind
-    for _, r in ipairs(dirRows) do if r[1] == "Tipo" then kind = r[2] end end
-    assert(kind == "Pasta", "pasta deveria ser reconhecida como pasta")
+    for _, r in ipairs(dirRows) do if r[1] == "Type" then kind = r[2] end end
+    assert(kind == "Folder", "a folder should be recognised as a folder")
 
     local lnkRows = props.lines("/home/x.lnk", { name = "X", app = "files" })
     local target
-    for _, r in ipairs(lnkRows) do if r[1] == "Abre" then target = r[2] end end
-    assert(target == "app files", "atalho deveria mostrar o app que abre")
+    for _, r in ipairs(lnkRows) do if r[1] == "Opens" then target = r[2] end end
+    assert(target == "app files", "the shortcut should show the app it opens")
     return true
 end
 

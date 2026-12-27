@@ -2,7 +2,7 @@
   "name": "mosaic-tools",
   "private": true,
   "version": "0.1.0",
-  "description": "Ferramentas de desenvolvimento do Mosaic OS (lint Lua 5.1, manifest)",
+  "description": "Mosaic OS development tools (Lua 5.1 lint, manifest)",
   "scripts": {
     "lint": "node lint.js",
     "manifest": "node manifest.js"

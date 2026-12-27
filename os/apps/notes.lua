@@ -1,8 +1,8 @@
--- Notas: arquivos de texto em /home/notas.
+-- Notes: text files in /home/notes.
 local ui = mosaic.ui
 local fsx = mosaic.lib("fsx")
 
-local DIR = "/home/notas"
+local DIR = "/home/notes"
 if not fs.exists(DIR) then fs.makeDir(DIR) end
 
 local w, h = term.getSize()
@@ -17,14 +17,15 @@ function refresh()
     f.dirty = true
 end
 
--- A fila descobre quantas linhas ocupa; a previa se ancora acima dela e a lista preenche o resto.
+-- The row finds out how many lines it takes; the preview anchors above it and the list fills the
+-- rest.
 local bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Abrir", onClick = function()
+    { text = "&Open", onClick = function()
         local n = list:getSelected()
         if n then list.onActivate(list, n) end
     end },
-    { text = "&Nova", alt = true, onClick = function()
-        local name = ui.prompt("Titulo da nota:", "", "Nova nota")
+    { text = "&New", alt = true, onClick = function()
+        local name = ui.prompt("Note title:", "", "New note")
         if name and #name > 0 then
             if not name:match("%.%w+$") then name = name .. ".txt" end
             local path = fs.combine(DIR, name)
@@ -33,18 +34,18 @@ local bar = ui.row(f, { bottom = 0, items = {
             mosaic.launchWith({ title = name }, "/rom/programs/edit.lua", path)
         end
     end },
-    { text = "&Excluir", alt = true, onClick = function()
+    { text = "&Delete", alt = true, onClick = function()
         local n = list:getSelected()
-        if n and ui.confirm("Excluir a nota " .. n .. "?", "Confirmar") then
+        if n and ui.confirm("Delete note " .. n .. "?", "Confirm") then
             fs.delete(fs.combine(DIR, n))
             refresh()
         end
     end },
-    { text = "A&tualizar", alt = true, onClick = function() refresh() end },
+    { text = "&Update", alt = true, onClick = function() refresh() end },
 } })
 preview = f:add(ui.status { above = bar })
 list = f:add(ui.list { x = 1, y = 1, w = "fill", fillTo = preview,
-    empty = "Nenhuma nota ainda. Nova cria a primeira.",
+    empty = "No notes yet. New creates the first one.",
     render = function(n) return " " .. n end })
 
 list.onSelect = function(_, name)
@@ -55,7 +56,7 @@ list.onActivate = function(_, name)
     mosaic.launchWith({ title = name }, "/rom/programs/edit.lua", fs.combine(DIR, name))
 end
 
--- Sem onResize: o form reposiciona tudo pelas ancoras.
+-- No onResize: the form moves everything through the anchors.
 
 refresh()
 f:run()

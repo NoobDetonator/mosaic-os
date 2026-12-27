@@ -1,329 +1,321 @@
--- Servico de musica: segura a fila e toca. O app `music` e' so' a cara disto.
+-- Music service: holds the queue and plays. The `music` app is only its face, so the queue survives
+-- the window.
 --
--- Por que servico e nao app: musica que para quando voce fecha a janela nao e' um tocador,
--- e' um script. Aqui a fila sobrevive a janela, como o relay sobrevive ao app de rede.
+-- Talks to the relay, which downloads and converts to DFPWM. The in-game computer asks for ready 16
+-- KiB chunks and pushes them to the speaker.
 --
--- Fala com o relay, que baixa do YouTube e converte para DFPWM. O computador do jogo nao
--- baixa video: ele pede pedacos de 16 KiB ja convertidos e empurra para o alto-falante.
---
--- Comandos chegam por evento:  os.queueEvent("mosaic:music_cmd", cmd, arg)
--- O estado sai por            mosaic.musicStatus()  e o evento  mosaic:music_state
+-- Commands arrive as events:  os.queueEvent("mosaic:music_cmd", cmd, arg)
+-- State comes out through:    mosaic.musicStatus()  and the event  mosaic:music_state
 local audio = mosaic.lib("audio")
 local httpx = mosaic.lib("httpx")
-local log = mosaic.lib("log").open("musica")
+local log = mosaic.lib("log").open("music")
 
--- Dois pedacos a frente. Cada pedaco e' ~2,7 s de som, entao isto da ~5 s de folga para o
--- pedido HTTP ir e voltar - o suficiente numa rede caseira, sem gastar memoria a toa.
+-- Two chunks ahead. Each is ~2.7 s of sound, so this gives ~5 s for the HTTP request to go and come
+-- back, enough on a home network without wasting memory.
 local PREFETCH = 2
-local BATIDA = 1
--- Permite um bloco inteiro tocar enquanto o proximo segue para o cliente do jogo.
+local HEARTBEAT = 1
+-- Lets a whole chunk play while the next one goes to the game client.
 local BUFFER_SECONDS = audio.MAX_SAMPLES / audio.RATE + 0.1
 
-local fila = {}                 -- { { id, titulo, autor, duracao, blocos } }
-local atual = 0                 -- indice na fila, 0 = nada
-local tocando = false
-local st                        -- audio.stream da faixa atual
-local proximoBloco = 1
-local buffer = {}               -- pedacos crus ja baixados, esperando o alto-falante
-local pedindoAudio              -- url do pedaco em voo
-local pedindoMeta               -- url da resolucao em voo
-local termoPendente             -- o que o usuario pediu e ainda esta sendo preparado
-local tituloPendente            -- titulo devolvido pelo relay, so para exibir
-local preparando                -- texto do estado ("buscando", "convertendo"...)
-local tentativas = 0
-local ultimoErro
-local esperandoSom              -- fila pronta, faltando so' o alto-falante aparecer
+local queue = {}                 -- { { id, title, author, duration, chunks } }
+local current = 0                 -- queue index, 0 = nothing
+local playing = false
+local st                        -- audio.stream of the current track
+local nextChunk = 1
+local buffer = {}               -- raw chunks already downloaded, waiting for the speaker
+local requestingAudio              -- url of the chunk in flight
+local requestingMeta               -- url of the lookup in flight
+local pendingQuery             -- what the user asked for and is still being prepared
+local pendingTitle            -- title returned by the relay, only for display
+local preparing                -- state text ("searching", "converting"...)
+local attempts = 0
+local lastError
+local waitingSpeaker              -- queue ready, only missing the speaker
 
-local estado = {}
-local function publica()
-    estado.tocando = tocando
-    estado.atual = atual
-    estado.faixa = fila[atual]
-    estado.fila = fila
-    estado.preparando = preparando
-    estado.termo = tituloPendente or termoPendente
-    estado.erro = ultimoErro
+local state = {}
+local function publish()
+    state.playing = playing
+    state.current = current
+    state.track = queue[current]
+    state.queue = queue
+    state.preparing = preparing
+    state.query = pendingTitle or pendingQuery
+    state.error = lastError
     os.queueEvent("mosaic:music_state")
 end
 
--- Alto-falante, relay e tempo tocado sao perguntas sobre o MUNDO, nao sobre o servico, e por
--- isso sao respondidas na hora em vez de ficarem guardadas no publica().
---
--- Guardadas, davam resposta velha: no boot ainda nao ha alto-falante (o periferico aparece
--- depois), o publica() so' roda em evento, e o app dizia "nenhum alto-falante" para sempre.
--- No jogo e' pior: as pessoas grudam periferico com o computador ligado.
+-- Speaker, relay and played time are questions about the WORLD, not about the service, so they are
+-- answered on the spot instead of being stored by publish(). Stored, they went stale: at boot there
+-- is no speaker yet, and in the game people attach peripherals with the computer on.
 mosaic.musicStatus = function()
-    estado.temSom = audio.has()
-    estado.relay = httpx.gateway() ~= nil
-    estado.segundos = st and st:seconds() or 0
-    return estado
+    state.hasSound = audio.has()
+    state.relay = httpx.gateway() ~= nil
+    state.seconds = st and st:seconds() or 0
+    return state
 end
 
--- ---------------------------------------------------------------- reproducao
+-- ---------------------------------------------------------------- playback
 
-local function paraFluxo(drenou)
-    -- No fim natural, o cliente do Minecraft pode ainda ter audio em seu proprio buffer.
-    if st and not drenou then st:stop() end
+local function stopStream(drained)
+    -- At a natural end the Minecraft client may still have audio in its own buffer.
+    if st and not drained then st:stop() end
     st = nil
     buffer = {}
-    pedindoAudio = nil
-    proximoBloco = 1
-    tentativas = 0
+    requestingAudio = nil
+    nextChunk = 1
+    attempts = 0
 end
 
-local function comecaFaixa(i, drenou)
-    paraFluxo(drenou)
-    atual = i or 0
-    local f = fila[atual]
-    if not f then tocando = false publica() return end
-    -- Um fluxo novo por faixa: o decodificador guarda estado do fluxo, e reaproveitar entre
-    -- musicas sai com o som errado (a documentacao do cc.audio.dfpwm avisa isso em caixa).
+local function startTrack(i, drained)
+    stopStream(drained)
+    current = i or 0
+    local f = queue[current]
+    if not f then playing = false publish() return end
+    -- A new stream per track: the decoder keeps stream state, and reusing it between songs sounds
+    -- wrong.
     st = audio.stream()
     if not st:ok() then
-        -- Falta de alto-falante NAO e' erro: e' hardware que ainda nao esta la'. Nao vai para
-        -- `ultimoErro` porque o app tem uma frase melhor para isso ("Nenhum alto-falante ao
-        -- lado do computador"), e um erro guardado taparia essa frase.
+        -- A missing speaker is NOT an error: it is hardware that is not there yet. It does not go
+        -- to `lastError` because the app has a better line for it.
         --
-        -- Fica marcado para a batida tentar de novo: no jogo se gruda alto-falante com o
-        -- computador ligado, e a musica tem que comecar sozinha quando ele aparecer.
+        -- It stays marked so the heartbeat tries again: the song must start by itself when a
+        -- speaker shows up.
         if not audio.has() then
-            esperandoSom = true
-            -- Limpa o erro anterior: a situacao mudou, e um erro velho na tela e' pior que
-            -- nenhum - a pessoa conserta a coisa errada.
-            ultimoErro = nil
+            waitingSpeaker = true
+            -- Clears the previous error: the situation changed, and an old error on screen is worse
+            -- than none.
+            lastError = nil
         else
-            -- Aqui e' erro de verdade: tem alto-falante e mesmo assim nao deu. Na pratica so'
-            -- acontece em servidor com CC:T anterior a 1.100, que nao tem cc.audio.dfpwm.
-            ultimoErro = st.err
+            -- This is a real error: there is a speaker and it still failed. In practice only on
+            -- servers with CC:T older than 1.100, which has no cc.audio.dfpwm.
+            lastError = st.err
         end
-        tocando = false
-        publica()
+        playing = false
+        publish()
         return
     end
-    esperandoSom = false
-    tocando = true
-    ultimoErro = nil
-    publica()
+    waitingSpeaker = false
+    playing = true
+    lastError = nil
+    publish()
 end
 
-local function pedeBloco()
-    if not tocando or pedindoAudio or not st then return end
-    local f = fila[atual]
+local function requestChunk()
+    if not playing or requestingAudio or not st then return end
+    local f = queue[current]
     if not f then return end
     if #buffer >= PREFETCH then return end
-    if proximoBloco > (f.blocos or 0) then return end
-    local url, headers = httpx.gatewayUrl("/api/audio/" .. f.id .. "/" .. proximoBloco)
-    if not url then ultimoErro = "relay nao configurado" tocando = false publica() return end
-    pedindoAudio = url
+    if nextChunk > (f.chunks or 0) then return end
+    local url, headers = httpx.gatewayUrl("/api/audio/" .. f.id .. "/" .. nextChunk)
+    if not url then lastError = "the relay is not set" playing = false publish() return end
+    requestingAudio = url
     httpx.requestAsync(url, nil, headers, true)
 end
 
-local function alimenta()
-    if not st or not tocando then return end
+local function feed()
+    if not st or not playing then return end
     if st:bufferedSeconds() > BUFFER_SECONDS or (st:queueSize() or 0) >= 2 then return end
     if st.pending then st:retry() return end
-    local pedaco = table.remove(buffer, 1)
-    if pedaco then st:offer(pedaco) end
+    local piece = table.remove(buffer, 1)
+    if piece then st:offer(piece) end
 end
 
-local function acabou()
-    local f = fila[atual]
-    return tocando and f and proximoBloco > f.blocos and #buffer == 0 and st and st:drained()
+local function finished()
+    local f = queue[current]
+    return playing and f and nextChunk > f.chunks and #buffer == 0 and st and st:drained()
 end
 
-local function proxima(drenou)
-    if atual < #fila then comecaFaixa(atual + 1, drenou) else paraFluxo(drenou) tocando = false atual = 0 publica() end
+local function playNext(drained)
+    if current < #queue then startTrack(current + 1, drained) else stopStream(drained) playing = false current = 0 publish() end
 end
 
--- ---------------------------------------------------------------- fila
+-- ---------------------------------------------------------------- queue
 
-local function limpaPreparo()
-    termoPendente, tituloPendente, preparando = nil, nil, nil
+local function clearPreparing()
+    pendingQuery, pendingTitle, preparing = nil, nil, nil
 end
 
-local function pedeMeta(termo)
-    local url, headers = httpx.gatewayUrl("/api/musica", { q = termo })
+local function requestMeta(query)
+    local url, headers = httpx.gatewayUrl("/api/music", { q = query })
     if not url then
-        limpaPreparo()
-        ultimoErro = "relay nao configurado"
-        publica()
+        clearPreparing()
+        lastError = "the relay is not set"
+        publish()
         return
     end
-    if not termoPendente then ultimoErro = nil end
-    termoPendente = termo
-    preparando = preparando or "pedindo"
-    pedindoMeta = url
+    if not pendingQuery then lastError = nil end
+    pendingQuery = query
+    preparing = preparing or "requesting"
+    requestingMeta = url
     httpx.requestAsync(url, nil, headers)
-    publica()
+    publish()
 end
 
-local function trataMeta(corpo)
-    local ok, doc = pcall(textutils.unserialiseJSON, corpo)
+local function handleMeta(body)
+    local ok, doc = pcall(textutils.unserialiseJSON, body)
     if not ok or type(doc) ~= "table" then
-        ultimoErro = "resposta do relay nao e JSON"
-        limpaPreparo()
-        publica()
+        lastError = "the relay answer is not JSON"
+        clearPreparing()
+        publish()
         return
     end
-    if doc.erro then
-        ultimoErro = doc.erro
-        limpaPreparo()
-        publica()
+    if doc.error then
+        lastError = doc.error
+        clearPreparing()
+        publish()
         return
     end
-    -- Ainda preparando: o relay avisa e a gente pergunta de novo daqui a pouco. Converter
-    -- leva de 20 a 60 s, e uma requisicao do CC morre em 30 - por isso o relay nao espera.
-    if doc.espere then
-        preparando = doc.estado or "preparando"
-        if doc.titulo and doc.titulo ~= "" then tituloPendente = doc.titulo end
-        publica()
+    -- Still preparing: the relay says so and we ask again soon. Converting takes 20 to 60 s, and a
+    -- CC request dies at 30, so the relay does not wait.
+    if doc.wait then
+        preparing = doc.state or "preparing"
+        if doc.title and doc.title ~= "" then pendingTitle = doc.title end
+        publish()
         return
     end
     local bytes = tonumber(doc.bytes) or 0
-    fila[#fila + 1] = {
-        id = doc.id, titulo = doc.titulo or "sem titulo", autor = doc.autor or "",
-        duracao = bytes > 0 and bytes * 8 / audio.RATE or (tonumber(doc.duracao) or 0),
-        blocos = tonumber(doc.blocos) or 0,
+    queue[#queue + 1] = {
+        id = doc.id, title = doc.title or "untitled", author = doc.author or "",
+        duration = bytes > 0 and bytes * 8 / audio.RATE or (tonumber(doc.duration) or 0),
+        chunks = tonumber(doc.chunks) or 0,
     }
-    log:info("na fila: " .. tostring(doc.titulo))
-    limpaPreparo()
-    ultimoErro = nil
-    if not tocando then comecaFaixa(#fila) else publica() end
+    log:info("queued: " .. tostring(doc.title))
+    clearPreparing()
+    lastError = nil
+    if not playing then startTrack(#queue) else publish() end
 end
 
-local function comando(cmd, arg)
+local function command(cmd, arg)
     if cmd == "add" and arg and arg ~= "" then
-        if pedindoMeta or termoPendente then
-            ultimoErro = "espere a musica anterior ficar pronta"
-            publica()
+        if requestingMeta or pendingQuery then
+            lastError = "wait for the previous song to be ready"
+            publish()
         else
-            pedeMeta(arg)
+            requestMeta(arg)
         end
     elseif cmd == "play" then
-        if #fila == 0 then return end
-        if atual == 0 then comecaFaixa(1)
-        elseif not tocando and st and st:ok() and st:resume() then
-            tocando = true
-            publica()
-            alimenta()
-            pedeBloco()
+        if #queue == 0 then return end
+        if current == 0 then startTrack(1)
+        elseif not playing and st and st:ok() and st:resume() then
+            playing = true
+            publish()
+            feed()
+            requestChunk()
         end
     elseif cmd == "pause" then
-        if tocando then
-            tocando = false
+        if playing then
+            playing = false
             if st then st:pause() end
-            publica()
+            publish()
         end
     elseif cmd == "play_index" then
         local i = tonumber(arg)
-        if i and fila[i] then comecaFaixa(i) end
+        if i and queue[i] then startTrack(i) end
     elseif cmd == "next" then
-        if atual < #fila then comecaFaixa(atual + 1) end
+        if current < #queue then startTrack(current + 1) end
     elseif cmd == "prev" then
-        if atual > 1 then comecaFaixa(atual - 1) elseif atual == 1 then comecaFaixa(1) end
+        if current > 1 then startTrack(current - 1) elseif current == 1 then startTrack(1) end
     elseif cmd == "stop" then
-        paraFluxo() tocando = false atual = 0 publica()
+        stopStream() playing = false current = 0 publish()
     elseif cmd == "remove" then
         local i = tonumber(arg)
-        if i and fila[i] then
-            table.remove(fila, i)
-            if i == atual then
-                if fila[i] then comecaFaixa(i) else paraFluxo() tocando = false atual = 0 publica() end
-            elseif i < atual then
-                atual = atual - 1 publica()
+        if i and queue[i] then
+            table.remove(queue, i)
+            if i == current then
+                if queue[i] then startTrack(i) else stopStream() playing = false current = 0 publish() end
+            elseif i < current then
+                current = current - 1 publish()
             else
-                publica()
+                publish()
             end
         end
     elseif cmd == "clear" then
-        paraFluxo() fila = {} atual = 0 tocando = false publica()
+        stopStream() queue = {} current = 0 playing = false publish()
     end
 end
 
--- ---------------------------------------------------------------- laco
+-- ---------------------------------------------------------------- loop
 
-publica()
-local batida = os.startTimer(BATIDA)
+publish()
+local heartbeat = os.startTimer(HEARTBEAT)
 
 while true do
     local ev = { os.pullEvent() }
-    local nome = ev[1]
+    local name = ev[1]
 
-    if nome == "mosaic:music_cmd" then
-        comando(ev[2], ev[3])
+    if name == "mosaic:music_cmd" then
+        command(ev[2], ev[3])
 
-    elseif nome == "speaker_audio_empty" then
-        -- O evento diz QUAL alto-falante vagou; ignorar isso trava com mais de um.
+    elseif name == "speaker_audio_empty" then
+        -- The event says WHICH speaker is free; ignoring it hangs with more than one.
         if st and st:owns(ev[2]) then
-            alimenta()
-            pedeBloco()
-            if acabou() then proxima(true) end
+            feed()
+            requestChunk()
+            if finished() then playNext(true) end
         end
 
-    elseif nome == "http_success" and ev[2] == pedindoAudio then
-        pedindoAudio = nil
-        tentativas = 0
+    elseif name == "http_success" and ev[2] == requestingAudio then
+        requestingAudio = nil
+        attempts = 0
         local h = ev[3]
-        local dados = h and h.readAll()
+        local data = h and h.readAll()
         if h then h.close() end
-        if dados and #dados > 0 then
-            buffer[#buffer + 1] = dados
-            proximoBloco = proximoBloco + 1
+        if data and #data > 0 then
+            buffer[#buffer + 1] = data
+            nextChunk = nextChunk + 1
         else
-            -- Corpo vazio = fim do arquivo pelo lado do relay.
-            proximoBloco = math.huge
+            -- Empty body = end of the file on the relay's side.
+            nextChunk = math.huge
         end
-        alimenta()
-        pedeBloco()
+        feed()
+        requestChunk()
 
-    elseif nome == "http_failure" and ev[2] == pedindoAudio then
-        pedindoAudio = nil
-        tentativas = tentativas + 1
-        if tentativas >= 3 then
-            ultimoErro = "falha ao baixar o audio: " .. tostring(ev[3])
-            log:error(ultimoErro)
-            proxima()
+    elseif name == "http_failure" and ev[2] == requestingAudio then
+        requestingAudio = nil
+        attempts = attempts + 1
+        if attempts >= 3 then
+            lastError = "could not download the audio: " .. tostring(ev[3])
+            log:error(lastError)
+            playNext()
         else
-            pedeBloco()
+            requestChunk()
         end
 
-    elseif nome == "http_success" and ev[2] == pedindoMeta then
-        pedindoMeta = nil
+    elseif name == "http_success" and ev[2] == requestingMeta then
+        requestingMeta = nil
         local h = ev[3]
-        local corpo = h and h.readAll()
+        local body = h and h.readAll()
         if h then h.close() end
-        trataMeta(corpo or "")
+        handleMeta(body or "")
 
-    elseif nome == "http_failure" and ev[2] == pedindoMeta then
-        pedindoMeta = nil
-        -- O CC entrega a RESPOSTA que falhou no quarto argumento, e o relay poe o motivo de
-        -- verdade no corpo do 502 ("falta instalar yt-dlp e ffmpeg"). Sem ler isso, a tela
-        -- mostrava so' "Bad Gateway" e nao havia como a pessoa descobrir o que fazer.
+    elseif name == "http_failure" and ev[2] == requestingMeta then
+        requestingMeta = nil
+        -- CC delivers the failed RESPONSE as the fourth argument, and the relay puts the real
+        -- reason in the 502 body. Without reading it the screen only said "Bad Gateway".
         local h = ev[4]
-        local corpo = h and h.readAll()
+        local body = h and h.readAll()
         if h then pcall(h.close) end
-        local ok, doc = pcall(textutils.unserialiseJSON, corpo or "")
-        ultimoErro = (ok and type(doc) == "table" and doc.erro)
-            or ("o relay nao respondeu: " .. tostring(ev[3]))
-        limpaPreparo()
-        publica()
+        local ok, doc = pcall(textutils.unserialiseJSON, body or "")
+        lastError = (ok and type(doc) == "table" and doc.error)
+            or ("the relay did not answer: " .. tostring(ev[3]))
+        clearPreparing()
+        publish()
 
-    elseif nome == "timer" and ev[2] == batida then
-        batida = os.startTimer(BATIDA)
-        -- Alguem grudou o alto-falante depois: comeca a tocar sozinho, sem a pessoa ter que
-        -- descobrir que precisa apertar Tocar de novo.
-        if esperandoSom and audio.has() and fila[atual] then
-            comecaFaixa(atual)
+    elseif name == "timer" and ev[2] == heartbeat then
+        heartbeat = os.startTimer(HEARTBEAT)
+        -- Someone attached the speaker later: start playing by itself.
+        if waitingSpeaker and audio.has() and queue[current] then
+            startTrack(current)
         end
-        -- A batida existe porque `speaker_audio_empty` nao e' garantia de progresso: se um
-        -- evento se perder na fila de 256 do CC, a musica pararia calada e para sempre.
-        if tocando then
-            alimenta()
-            pedeBloco()
-            if acabou() then proxima(true) end
+        -- The heartbeat exists because `speaker_audio_empty` does not guarantee progress: if an
+        -- event got lost in CC's 256-slot queue, the music would stop silently forever.
+        if playing then
+            feed()
+            requestChunk()
+            if finished() then playNext(true) end
         end
-        -- Continua perguntando enquanto o relay prepara.
-        if termoPendente and not pedindoMeta then pedeMeta(termoPendente) end
-        if tocando or termoPendente then publica() end
+        -- Keep asking while the relay prepares.
+        if pendingQuery and not requestingMeta then requestMeta(pendingQuery) end
+        if playing or pendingQuery then publish() end
     end
 end

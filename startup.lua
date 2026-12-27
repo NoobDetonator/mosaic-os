@@ -1,16 +1,16 @@
--- Mosaic OS: ponto de entrada. Fica na raiz do computador.
--- Segure CTRL ao ligar? Não existe isso no CC; use o arquivo /os/safemode para pular o boot.
+-- Mosaic OS: entry point. Lives in the root of the computer. Create the file /os/safemode to skip
+-- the boot.
 if fs.exists("/.mosaic-update") then
-    printError("Mosaic OS: atualizacao interrompida. Rode o instalador novamente para recuperar.")
+    printError("Mosaic OS: update interrupted. Run the installer again to recover.")
     return
 end
 if fs.exists("/os/safemode") then
-    print("Mosaic OS: modo seguro (apague /os/safemode para voltar ao normal).")
+    print("Mosaic OS: safe mode (delete /os/safemode to go back to normal).")
     return
 end
 
 if not fs.exists("/os/boot.lua") then
-    printError("Mosaic OS: /os/boot.lua nao encontrado. Rode o instalador novamente.")
+    printError("Mosaic OS: /os/boot.lua not found. Run the installer again.")
     return
 end
 
@@ -20,9 +20,9 @@ if not ok then
     term.setTextColor(colors.white)
     term.clear()
     term.setCursorPos(1, 1)
-    printError("Mosaic OS falhou ao iniciar:")
+    printError("Mosaic OS failed to start:")
     printError(tostring(err))
     print("")
-    print("Voce esta no shell da ROM. Digite 'edit /os/boot.lua' para investigar,")
-    print("ou crie /os/safemode para pular o boot na proxima vez.")
+    print("You are in the ROM shell. Type 'edit /os/boot.lua' to investigate,")
+    print("or create /os/safemode to skip the boot next time.")
 end

@@ -1,9 +1,9 @@
--- Canvas de sub-pixels usando os caracteres de teletexto do CC (2 x 3 por celula).
--- Uma tela de 51x19 vira 102x57 "pixels". Cada celula so aceita DUAS cores e nenhum
--- texto legivel: isto serve para imagem e desenho, nao para caber mais interface.
+-- Sub-pixel canvas using CC's teletext characters (2 x 3 per cell). A 51x19 screen becomes 102x57
+-- "pixels". Each cell takes only TWO colours and no readable text: this is for images and drawings,
+-- not for fitting more interface.
 --
 --   local pixel = mosaic.lib("pixel")
---   local c = pixel.new(51, 19)        -- em CELULAS; o buffer fica 102 x 57
+--   local c = pixel.new(51, 19)        -- in CELLS; the buffer is 102 x 57
 --   c:clear(colors.blue)
 --   c:set(10, 20, colors.white)
 --   c:render(term.current(), 1, 1)
@@ -13,33 +13,30 @@ local pixel = {}
 local Canvas = {}
 Canvas.__index = Canvas
 
--- Peso de cada sub-pixel no codigo do caractere, na ordem
--- superior-esq, superior-dir, meio-esq, meio-dir, inferior-esq.
--- O inferior-direito nao tem bit: na faixa 128..159 do CC ele e sempre o fundo,
--- e e por isso que a cor de fundo da celula sai dele.
+-- Weight of each sub-pixel in the character code, in the order top-left, top-right, mid-left,
+-- mid-right, bottom-left. The bottom-right one has no bit: in CC's 128..159 range it is always the
+-- background, which is why the cell background comes from it.
 local BIT = { 1, 2, 4, 8, 16 }
 
--- Caractere pronto para cada combinacao de bits, e a letra de blit de cada cor. As duas
--- tabelas sao montadas uma vez: string.char e colors.toBlit por celula, numa tela cheia,
--- eram 765 chamadas por quadro.
+-- A ready character for each bit combination, and the blit letter of each colour. Both tables are
+-- built once: string.char and colors.toBlit per cell were 765 calls per frame on a full screen.
 local CHARS = {}
 for code = 0, 31 do CHARS[code] = string.char(128 + code) end
 
 local TOBLIT = {}
 for i = 0, 15 do TOBLIT[2 ^ i] = string.format("%x", i) end
 
--- Rascunho reaproveitado. Nada aqui faz yield, entao nao ha reentrancia para atrapalhar.
+-- Reused scratch. Nothing here yields, so there is no reentrancy to worry about.
 local ccount, corder = {}, {}
 
--- Reduz os 6 sub-pixels de uma celula a duas cores. Devolve caractere, frente e fundo.
--- A ordem e' superior-esq, superior-dir, meio-esq, meio-dir, inferior-esq, inferior-dir.
+-- Reduces the 6 sub-pixels of a cell to two colours. Returns character, foreground and background.
+-- The order is top-left, top-right, mid-left, mid-right, bottom-left, bottom-right.
 --
--- Recebe os seis valores soltos, e nao uma tabela: escrever e ler px[1..6] custava doze
--- operacoes de tabela por celula, e sao 765 celulas numa tela cheia.
+-- Takes the six loose values and not a table: writing and reading px[1..6] cost twelve table
+-- operations per cell, and a full screen has 765 cells.
 function pixel.cell6(p1, p2, p3, p4, p5, p6)
-    -- Conta quantas vezes cada cor aparece, guardando a ordem de aparicao para o empate ser
-    -- previsivel. Desenrolado de proposito: um laco com `(i == 1 and p1) or ...` para pegar o
-    -- valor certo custaria mais que a tabela que estamos evitando.
+    -- Counts how often each colour appears, keeping the order of appearance so ties are
+    -- predictable. Unrolled on purpose: a loop would cost more than the table we are avoiding.
     local n, k = 0, nil
     k = ccount[p1] if k then ccount[p1] = k + 1 else ccount[p1] = 1 n = n + 1 corder[n] = p1 end
     k = ccount[p2] if k then ccount[p2] = k + 1 else ccount[p2] = 1 n = n + 1 corder[n] = p2 end
@@ -48,28 +45,28 @@ function pixel.cell6(p1, p2, p3, p4, p5, p6)
     k = ccount[p5] if k then ccount[p5] = k + 1 else ccount[p5] = 1 n = n + 1 corder[n] = p5 end
     k = ccount[p6] if k then ccount[p6] = k + 1 else ccount[p6] = 1 n = n + 1 corder[n] = p6 end
 
-    local melhor, segunda, qm, qs = nil, nil, -1, -1
+    local best, second, qm, qs = nil, nil, -1, -1
     for i = 1, n do
         local c = corder[i]
         local k = ccount[c]
-        ccount[c] = nil                     -- limpa aqui: o rascunho e reaproveitado
-        if k > qm then segunda, qs = melhor, qm melhor, qm = c, k
-        elseif k > qs then segunda, qs = c, k end
+        ccount[c] = nil                     -- clear it here: the scratch is reused
+        if k > qm then second, qs = best, qm best, qm = c, k
+        elseif k > qs then second, qs = c, k end
     end
-    if segunda == nil then segunda = melhor end
+    if second == nil then second = best end
 
-    local bg = (p6 == melhor or p6 == segunda) and p6 or melhor
-    local fg = (bg == melhor) and segunda or melhor
+    local bg = (p6 == best or p6 == second) and p6 or best
+    local fg = (bg == best) and second or best
     local code = 0
-    if ((p1 == melhor or p1 == segunda) and p1 or melhor) ~= bg then code = code + 1 end
-    if ((p2 == melhor or p2 == segunda) and p2 or melhor) ~= bg then code = code + 2 end
-    if ((p3 == melhor or p3 == segunda) and p3 or melhor) ~= bg then code = code + 4 end
-    if ((p4 == melhor or p4 == segunda) and p4 or melhor) ~= bg then code = code + 8 end
-    if ((p5 == melhor or p5 == segunda) and p5 or melhor) ~= bg then code = code + 16 end
+    if ((p1 == best or p1 == second) and p1 or best) ~= bg then code = code + 1 end
+    if ((p2 == best or p2 == second) and p2 or best) ~= bg then code = code + 2 end
+    if ((p3 == best or p3 == second) and p3 or best) ~= bg then code = code + 4 end
+    if ((p4 == best or p4 == second) and p4 or best) ~= bg then code = code + 8 end
+    if ((p5 == best or p5 == second) and p5 or best) ~= bg then code = code + 16 end
     return CHARS[code], fg, bg
 end
 
--- Forma antiga, com os seis num vetor. Mantida porque e' a que se le melhor.
+-- The older form, with the six in an array. Kept because it reads better.
 function pixel.cell(px)
     return pixel.cell6(px[1], px[2], px[3], px[4], px[5], px[6])
 end
@@ -117,10 +114,10 @@ function Canvas:rect(x, y, w, h, color, outline)
     end
 end
 
--- Um lado do corte de Liang-Barsky. Devolve o par de t apertado, ou nil quando a linha
--- inteira esta do lado de fora daquele lado. Funcao solta e nao tabela de propriedades de
--- proposito: o modo arame chama isso quatro vezes por aresta, milhares de vezes por quadro.
-local function fatia(p, q, t0, t1)
+-- One side of the Liang-Barsky clip. Returns the tightened t pair, or nil when the whole line is
+-- outside that side. A plain function and not a table on purpose: wireframe mode calls it four
+-- times per edge, thousands of times per frame.
+local function slice(p, q, t0, t1)
     if p == 0 then
         if q < 0 then return nil end
         return t0, t1
@@ -136,24 +133,23 @@ local function fatia(p, q, t0, t1)
     return t0, t1
 end
 
--- Linha cortada no retangulo do canvas ANTES do Bresenham.
+-- Clips the line to the canvas rectangle BEFORE Bresenham.
 --
--- Sem o corte o laco anda ponto a ponto mesmo fora da tela, e o `Canvas:set` joga fora em
--- silencio: uma aresta com um vertice logo atras da camera projeta a milhoes de pontos de
--- distancia e o computador **trava nos 7 segundos** que o CC aguenta sem yield. Cortar antes
--- e' o que faz o modo arame ser possivel.
+-- Without it the loop walks point by point off screen while `Canvas:set` silently drops everything:
+-- an edge with a vertex just behind the camera projects millions of points away and the computer
+-- **hangs until CC's 7 seconds**.
 function Canvas:line(x0, y0, x1, y1, color)
     local dx, dy = x1 - x0, y1 - y0
     local t0, t1 = 0, 1
-    t0, t1 = fatia(-dx, x0 - 1, t0, t1)
+    t0, t1 = slice(-dx, x0 - 1, t0, t1)
     if not t0 then return end
-    t0, t1 = fatia(dx, self.w - x0, t0, t1)
+    t0, t1 = slice(dx, self.w - x0, t0, t1)
     if not t0 then return end
-    t0, t1 = fatia(-dy, y0 - 1, t0, t1)
+    t0, t1 = slice(-dy, y0 - 1, t0, t1)
     if not t0 then return end
-    t0, t1 = fatia(dy, self.h - y0, t0, t1)
+    t0, t1 = slice(dy, self.h - y0, t0, t1)
     if not t0 then return end
-    -- O fim sai primeiro: depois de mexer em x0 a origem do parametro nao vale mais.
+    -- The end goes first: once x0 changes, the parameter's origin no longer holds.
     if t1 < 1 then x1, y1 = x0 + t1 * dx, y0 + t1 * dy end
     if t0 > 0 then x0, y0 = x0 + t0 * dx, y0 + t0 * dy end
 
@@ -171,12 +167,12 @@ function Canvas:line(x0, y0, x1, y1, color)
     end
 end
 
--- Rascunho das linhas: as tres tabelas sao reaproveitadas entre linhas e entre chamadas.
--- O table.concat leva o limite explicito para sobra de uma linha maior nao entrar.
+-- Row scratch: the three tables are reused between rows and calls. table.concat gets an explicit
+-- limit so leftovers of a longer row stay out.
 local schars, sfgs, sbgs = {}, {}, {}
 
--- Uma linha de celulas vira as tres strings do blit.
-local function linhaBlit(buf, by, cols)
+-- A row of cells becomes the three blit strings.
+local function blitLine(buf, by, cols)
     local r1, r2, r3 = buf[by + 1], buf[by + 2], buf[by + 3]
     for col = 1, cols do
         local bx = (col - 1) * 2
@@ -190,32 +186,32 @@ local function linhaBlit(buf, by, cols)
         table.concat(sbgs, "", 1, cols)
 end
 
--- Desenha o canvas num terminal, a partir da celula (ox, oy).
+-- Draws the canvas on a terminal, from cell (ox, oy).
 function Canvas:render(t, ox, oy)
     ox, oy = ox or 1, oy or 1
     local buf, cols = self.buf, self.cols
     for row = 1, self.rows do
-        local ch, fg, bg = linhaBlit(buf, (row - 1) * 3, cols)
+        local ch, fg, bg = blitLine(buf, (row - 1) * 3, cols)
         t.setCursorPos(ox, oy + row - 1)
         t.blit(ch, fg, bg)
     end
 end
 
--- Congela o canvas em linhas de blit: { { texto, frente, fundo }, ... }.
--- Um icone e' estatico, entao requantizar 12x12 sub-pixels a cada quadro e' desperdicio.
--- O cache morre em qualquer set/clear/rect/line (ver Canvas:touch).
+-- Freezes the canvas into blit rows: { { text, foreground, background }, ... }. An icon is static,
+-- so requantising it on every frame is waste. The cache dies on any set/clear/rect/line (see
+-- Canvas:touch).
 function Canvas:toBlit()
     if self.blitCache then return self.blitCache end
     local out, buf, cols = {}, self.buf, self.cols
     for row = 1, self.rows do
-        local ch, fg, bg = linhaBlit(buf, (row - 1) * 3, cols)
+        local ch, fg, bg = blitLine(buf, (row - 1) * 3, cols)
         out[row] = { ch, fg, bg }
     end
     self.blitCache = out
     return out
 end
 
--- Desenha usando o cache. Mesmo resultado do render, sem recalcular.
+-- Draws using the cache. Same result as render, without recomputing.
 function Canvas:blitTo(t, ox, oy)
     ox, oy = ox or 1, oy or 1
     local rows = self:toBlit()
@@ -225,8 +221,8 @@ function Canvas:blitTo(t, ox, oy)
     end
 end
 
--- Monta um canvas a partir de uma imagem do paintutils, tratando cada pixel do
--- arquivo como um SUB-pixel. Um .nfp de 102x57 vira uma tela cheia em alta resolucao.
+-- Builds a canvas from a paintutils image, treating each file pixel as a SUB-pixel. A 102x57 .nfp
+-- becomes a full high-resolution screen.
 function pixel.fromImage(img, cols, rows, fill)
     local c = pixel.new(cols, rows, fill)
     for y = 1, math.min(#img, c.h) do
@@ -238,78 +234,78 @@ function pixel.fromImage(img, cols, rows, fill)
     return c
 end
 
--- Self-check: a codificacao da celula e o unico ponto com logica de verdade aqui.
+-- Self-check: the cell encoding is the only place with real logic here.
 function pixel.demo()
     local R, W, B = colors.red, colors.white, colors.blue
 
     local ch, fg, bg = pixel.cell({ R, R, R, R, R, R })
-    assert(ch == string.char(128), "celula de uma cor so deveria dar o caractere 128")
-    assert(bg == R, "fundo da celula uniforme errado")
+    assert(ch == string.char(128), "a single-colour cell should give character 128")
+    assert(bg == R, "wrong background for a uniform cell")
 
     ch, fg, bg = pixel.cell({ W, R, R, R, R, R })
-    assert(ch == string.char(129), "bit do sub-pixel superior-esquerdo errado")
-    assert(fg == W and bg == R, "frente/fundo trocados")
+    assert(ch == string.char(129), "wrong bit for the top-left sub-pixel")
+    assert(fg == W and bg == R, "foreground/background swapped")
 
-    -- O inferior-direito manda no fundo: se ele e o diferente, os outros 5 acendem.
+    -- The bottom-right one rules the background: if it is the odd one, the other 5 light up.
     ch, fg, bg = pixel.cell({ R, R, R, R, R, W })
-    assert(bg == W, "o sub-pixel inferior-direito tem de virar o fundo")
-    assert(ch == string.char(128 + 31), "os outros cinco deveriam estar todos acesos")
-    assert(fg == R, "cor de frente errada quando o fundo veio do canto")
+    assert(bg == W, "the bottom-right sub-pixel must become the background")
+    assert(ch == string.char(128 + 31), "the other five should all be lit")
+    assert(fg == R, "wrong foreground when the background came from the corner")
 
-    -- Metade de cima numa cor, metade de baixo na outra.
+    -- Top half in one colour, bottom half in the other.
     ch, fg, bg = pixel.cell({ W, W, R, R, R, R })
-    assert(ch == string.char(128 + 1 + 2), "linha de cima deveria acender os bits 1 e 2")
+    assert(ch == string.char(128 + 1 + 2), "the top row should light bits 1 and 2")
 
-    -- Tres cores: a menos frequente e absorvida pela dominante, sem estourar.
+    -- Three colours: the least frequent one is absorbed by the dominant, without crashing.
     ch, fg, bg = pixel.cell({ B, R, R, R, W, R })
-    assert(fg ~= bg or fg == R, "quantizacao devolveu cor fora das duas dominantes")
-    assert(#ch == 1 and ch:byte() >= 128 and ch:byte() <= 159, "caractere fora da faixa de teletexto")
+    assert(fg ~= bg or fg == R, "quantisation returned a colour outside the two dominant ones")
+    assert(#ch == 1 and ch:byte() >= 128 and ch:byte() <= 159, "character outside the teletext range")
 
     local c = pixel.new(3, 2)
-    assert(c.w == 6 and c.h == 6, "tamanho do buffer errado: " .. c.w .. "x" .. c.h)
+    assert(c.w == 6 and c.h == 6, "wrong buffer size: " .. c.w .. "x" .. c.h)
     c:set(1, 1, W)
-    assert(c:get(1, 1) == W, "set/get nao bateram")
-    c:set(999, 999, W)            -- fora do canvas nao pode estourar
-    assert(c:get(999, 999) == nil, "get fora do canvas deveria dar nil")
+    assert(c:get(1, 1) == W, "set/get do not match")
+    c:set(999, 999, W)            -- outside the canvas must not crash
+    assert(c:get(999, 999) == nil, "get outside the canvas should give nil")
     c:line(1, 1, 6, 1, B)
-    assert(c:get(6, 1) == B, "linha horizontal nao chegou ao fim")
+    assert(c:get(6, 1) == B, "the horizontal line did not reach the end")
 
-    -- Corte no retangulo: linha que vem de longe e atravessa a tela pinta o pedaco de dentro,
-    -- e nao anda ponto a ponto la fora. Sem o corte, esta chamada sozinha estoura os 7 s.
+    -- Clipping: a line that comes from afar and crosses the screen paints the inner part. Without
+    -- the clip this call alone blows the 7 s.
     local big = pixel.new(4, 2, colors.black)      -- 8 x 6 sub-pixels
     big:line(-100000, 3, 100000, 3, colors.red)
     assert(big:get(1, 3) == colors.red and big:get(8, 3) == colors.red,
-        "a linha de fora a fora devia pintar a faixa inteira")
-    assert(big:get(1, 1) == colors.black, "a linha vazou para outra faixa")
+        "a line crossing the canvas should paint the whole row")
+    assert(big:get(1, 1) == colors.black, "the line leaked into another row")
 
-    -- Linha inteiramente fora nao pinta nada, e tambem nao trava.
+    -- A line fully outside paints nothing, and does not hang either.
     big:line(-50, -50, -10, -10, colors.white)
     big:line(1000, 1000, 2000, 2000, colors.white)
     for y = 1, 6 do
         for x = 1, 8 do
-            assert(big:get(x, y) ~= colors.white, "linha fora da tela pintou em " .. x .. "," .. y)
+            assert(big:get(x, y) ~= colors.white, "a line outside the screen painted at " .. x .. "," .. y)
         end
     end
 
-    -- O corte nao pode mexer no que ja cabia: a diagonal continua ligando os dois cantos.
+    -- Clipping must not touch what already fit: the diagonal still joins both corners.
     local diag = pixel.new(4, 2, colors.black)
     diag:line(1, 1, 8, 6, colors.lime)
     assert(diag:get(1, 1) == colors.lime and diag:get(8, 6) == colors.lime,
-        "o corte comeu as pontas de uma linha que cabia inteira")
+        "clipping ate the ends of a line that fit entirely")
 
-    -- Meia de fora: comeca dentro e sai. O pedaco de dentro tem de continuar la.
-    local meia = pixel.new(4, 2, colors.black)
-    meia:line(4, 3, 400, 3, colors.cyan)
-    assert(meia:get(4, 3) == colors.cyan and meia:get(8, 3) == colors.cyan,
-        "a metade de dentro sumiu")
-    assert(meia:get(3, 3) == colors.black, "pintou antes do comeco")
+    -- Half outside: it starts inside and leaves. The inner part must still be there.
+    local half = pixel.new(4, 2, colors.black)
+    half:line(4, 3, 400, 3, colors.cyan)
+    assert(half:get(4, 3) == colors.cyan and half:get(8, 3) == colors.cyan,
+        "the inner half vanished")
+    assert(half:get(3, 3) == colors.black, "painted before the start")
 
     local rows = c:toBlit()
-    assert(#rows == c.rows, "toBlit devolveu numero de linhas errado")
-    assert(#rows[1][1] == c.cols, "linha do toBlit com largura errada")
-    assert(rows == c:toBlit(), "toBlit deveria devolver o mesmo cache")
+    assert(#rows == c.rows, "toBlit returned the wrong number of lines")
+    assert(#rows[1][1] == c.cols, "toBlit line has the wrong width")
+    assert(rows == c:toBlit(), "toBlit should return the same cache")
     c:set(2, 2, W)
-    assert(rows ~= c:toBlit(), "o cache do toBlit tinha de morrer depois do set")
+    assert(rows ~= c:toBlit(), "the toBlit cache must die after a set")
     return true
 end
 

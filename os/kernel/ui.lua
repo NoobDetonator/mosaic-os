@@ -1,21 +1,20 @@
--- Toolkit de widgets (retained-mode) + dialogos modais.
--- Tudo desenha em term.current() (a janela do processo). Coordenadas de mouse ja chegam locais.
--- Uso basico:
+-- Widget toolkit (retained mode) + modal dialogs. Everything draws on term.current() (the process
+-- window). Mouse coordinates already arrive local. Basic use:
 --   local ui = mosaic.ui
 --   local f = ui.form()
---   f:add(ui.label{ x = 2, y = 2, text = "Ola" })
---   f:add(ui.button{ x = 2, y = 4, text = "Sair", onClick = function() f:stop() end })
+--   f:add(ui.label{ x = 2, y = 2, text = "Hello" })
+--   f:add(ui.button{ x = 2, y = 4, text = "Quit", onClick = function() f:stop() end })
 --   f:run()
 local theme = require("kernel.theme")
 local draw = require("kernel.draw")
 
 local ui = {}
 
--- ---------------------------------------------------------------- helpers de texto
+-- ---------------------------------------------------------------- text helpers
 local function pad(s, w, align)
     s = tostring(s == nil and "" or s)
     if #s > w then
-        -- Corte calado parece texto errado; os dois pontos dizem que tem mais.
+        -- A silent cut looks like wrong text; the two dots say there is more.
         s = s:gsub("%s+$", "")
         if #s > w then return w > 4 and s:sub(1, w - 2) .. ".." or s:sub(1, w) end
     end
@@ -33,10 +32,9 @@ ui.wrap = require("lib.strutil").wrap
 
 local function pack(...) return { n = select("#", ...), ... } end
 
--- ---------------------------------------------------------------- atalhos por letra
--- O texto aceita "&": "&Salvar" marca o S. Nao existe sublinhado na grade de caracteres, entao
--- a letra so muda de cor ENQUANTO o Alt esta segurado, como no Windows moderno. Assim nao ha
--- ruido visual o tempo todo.
+-- ---------------------------------------------------------------- letter shortcuts
+-- Text takes "&": "&Save" marks the S. The character grid has no underline, so the letter only
+-- changes colour WHILE Alt is held, as in modern Windows.
 function ui.mnemonic(text)
     text = tostring(text or "")
     local at = text:find("&", 1, true)
@@ -49,7 +47,7 @@ function ui.altHeld()
     return mosaic and mosaic.altHeld and mosaic.altHeld() or false
 end
 
--- Escreve um rotulo destacando a letra do atalho quando o Alt esta segurado.
+-- Writes a label, highlighting the shortcut letter while Alt is held.
 function ui.writeLabel(t, label, mark, fg, hotFg)
     if not mark or not ui.altHeld() then t.write(label) return end
     t.write(label:sub(1, mark - 1))
@@ -60,22 +58,19 @@ function ui.writeLabel(t, label, mark, fg, hotFg)
 end
 
 
--- ---------------------------------------------------------------- ancoragem e layout
+-- ---------------------------------------------------------------- anchoring and layout
+-- A widget DECLARES where it wants to be and the form works it out whenever the size changes.
 --
--- Antes disto, todo app reposicionava os widgets na mao no term_resize, e quem esquecia (ou
--- errava a conta) ficava com botao fora da tela. Agora o widget DECLARA onde quer ficar e o
--- form resolve sozinho sempre que o tamanho muda.
+--   w = 20        20 columns
+--   w = -3        window width minus 3
+--   w = "fill"     full width
+--   right = 0     against the right edge     (right = 2 stops 2 columns short)
+--   bottom = 0    last row                   (bottom = 1 is one row up)
+--   above = other    the row right above the widget `other`
+--   fillTo = other   height down to where the widget `other` starts
 --
---   w = 20        20 colunas
---   w = -3        largura da janela menos 3
---   w = "fill"     largura inteira
---   right = 0     encosta na borda direita   (right = 2 fica 2 colunas antes)
---   bottom = 0    ultima linha               (bottom = 1 fica uma linha acima)
---   above = outro    a linha logo acima do widget `outro`
---   fillTo = outro   altura ate onde o widget `outro` comeca
---
--- As declaracoes ficam guardadas a parte, porque resolver em cima do valor ja resolvido
--- encolheria o widget a cada redimensionamento.
+-- Declarations are kept separately, because resolving on top of a resolved value would shrink the
+-- widget on every resize.
 local function resolveSize(v, total)
     if v == "fill" then return total end
     if type(v) == "number" and v < 0 then return math.max(1, total + v) end
@@ -126,8 +121,8 @@ function Label:draw(t)
 end
 function ui.label(o) return newWidget(Label, o, { h = 1 }) end
 
--- Rodape de informacao: a linha escura logo acima da fila de botoes (above = barra), ou a
--- ultima da janela. Um so' lugar decide a cara dele em todo programa.
+-- Information footer: the dark line right above the button row (above = bar), or the last one of
+-- the window. A single place decides how it looks in every program.
 function ui.status(o)
     o = o or {}
     o.x, o.w = 1, "fill"
@@ -136,7 +131,7 @@ function ui.status(o)
     return ui.label(o)
 end
 
--- ---------------------------------------------------------------- Text (paragrafo com wrap)
+-- ---------------------------------------------------------------- Text (wrapped paragraph)
 local Text = setmetatable({}, Widget) Text.__index = Text
 function Text:draw(t)
     t.setTextColor(self.fg or self.form.fg)
@@ -147,8 +142,8 @@ function Text:draw(t)
         t.setCursorPos(self.x, self.y + i - 1)
         t.write(pad(lines[i + self.scroll] or "", self.w))
     end
-    -- Texto rolavel e focavel, mas nao tinha nenhum sinal de foco. A barra na ultima coluna
-    -- acende quando ele esta com o foco, e so aparece se houver o que rolar.
+    -- Scrollable, focusable text. The bar in the last column lights up when it has focus, and only
+    -- shows if there is something to scroll.
     if #lines > self.h then
         local focused = self.form and self.form.focused == self
         local barH = math.max(1, math.floor(self.h * self.h / #lines))
@@ -177,13 +172,12 @@ function Button:draw(t)
     local bg = self.bg or (self.alt and theme.buttonAltBg or theme.buttonBg)
     local fg = self.fg or (self.alt and theme.buttonAltFg or theme.buttonFg)
     if self.disabled then bg, fg = theme.face, theme.shadow end
-    -- Sem hover no CC, o foco tem que aparecer de outro jeito. Inverter as cores custa zero
-    -- celula, enquanto os colchetes de antes roubavam duas do texto.
+    -- CC has no hover, so focus must show some other way. Inverting the colours costs no cells.
     if focused and not self.disabled then bg, fg = theme.selBg, theme.selFg end
     t.setCursorPos(self.x, self.y)
     t.setBackgroundColor(bg)
     t.setTextColor(fg)
-    -- O texto ocupa o miolo; as duas pontas ficam para o relevo.
+    -- The text takes the middle; both ends are for the relief.
     local label, _, mark = ui.mnemonic(self.text)
     local padded = pad(label, self.w - 2, "center")
     local shift = padded:find(label, 1, true)
@@ -196,12 +190,12 @@ end
 function Button:width() return self.w or (#tostring(self.text) + 2) end
 function Button:onMouse(ev)
     if ev == "mouse_click" and not self.disabled then
-        -- Pintar o estado pressionado tem que passar pelo form: o Form:draw desloca w.y pelo
-        -- scroll, e desenhar direto daqui erraria a linha num formulario rolado.
+        -- Painting the pressed state must go through the form: Form:draw shifts w.y by the scroll,
+        -- and drawing straight from here would miss the row in a scrolled form.
         self.pressed = true
         if self.form then self.form:draw() end
         if self.onClick then self.onClick(self) end
-        -- Se o onClick abriu um modal, o mouse_up foi para o modal e nunca chega aqui.
+        -- If onClick opened a modal, the mouse_up went to the modal and never gets here.
         self.pressed = false
         self:invalidate()
     elseif ev == "mouse_up" then
@@ -216,7 +210,7 @@ end
 function Button:activate() if not self.disabled and self.onClick then self.onClick(self) end end
 function ui.button(o)
     local b = newWidget(Button, o, { h = 1, focusable = true })
-    b.w = b.w or (#(ui.mnemonic(b.text)) + 2)   -- as duas pontas viram o relevo
+    b.w = b.w or (#(ui.mnemonic(b.text)) + 2)   -- both ends become the relief
     return b
 end
 
@@ -225,7 +219,7 @@ local Textbox = setmetatable({}, Widget) Textbox.__index = Textbox
 function Textbox:draw(t)
     self.text = self.text or ""
     self.cursor = math.max(0, math.min(self.cursor or #self.text, #self.text))
-    local inner = self.w - 2       -- as pontas ficam para o relevo afundado
+    local inner = self.w - 2       -- the ends are for the sunken relief
     if self.cursor - (self.scroll or 0) >= inner then self.scroll = self.cursor - inner + 1 end
     if self.cursor < (self.scroll or 0) then self.scroll = self.cursor end
     self.scroll = self.scroll or 0
@@ -240,7 +234,7 @@ function Textbox:draw(t)
         shown = self.placeholder
     end
     t.write(pad(shown, inner))
-    -- Campo de texto no Win95 e sempre afundado.
+    -- A Win95 text field is always sunken.
     draw.caps(t, self.x, self.y, self.w, self.bg or theme.inputBg, false)
 end
 function Textbox:placeCursor(t)
@@ -287,11 +281,11 @@ function Textbox:onMouse(ev, btn, lx)
     end
 end
 function ui.textbox(o)
-    -- takesEnter: o Enter e' do widget, nao do botao padrao do formulario.
+    -- takesEnter: Enter belongs to the widget, not to the form's default button.
     return newWidget(Textbox, o, { w = 16, h = 1, focusable = true, text = "", takesEnter = true })
 end
 
--- Lista vazia sem explicacao parece defeito: `empty` diz o que apareceria ali e como.
+-- An empty list with no explanation looks broken: `empty` says what would show there and how.
 local function drawEmpty(w, t, bg)
     if not w.empty then return end
     t.setBackgroundColor(bg)
@@ -340,7 +334,7 @@ function List:draw(t)
         else
             t.setBackgroundColor(self.bg or theme.inputBg)
             t.setTextColor(self.fg or theme.inputFg)
-            -- Cabecalho de secao no fundo do chrome: destaca sem parecer selecionado.
+            -- Section header on the chrome background: it stands out without looking selected.
             if type(item) == "table" and item.header then t.setBackgroundColor(theme.face) end
             if type(item) == "table" and item.fg then t.setTextColor(item.fg) end
         end
@@ -351,7 +345,7 @@ function List:draw(t)
     if #self.items == 0 then drawEmpty(self, t, self.bg or theme.inputBg) end
     draw.scrollbar(t, self.x + self.w - 1, self.y, self.h, #self.items, self.h, self.scroll)
 end
--- Separador e cabecalho de secao existem para ler, nao para escolher.
+-- Separators and section headers are for reading, not for picking.
 local function selectable(item)
     return not (type(item) == "table" and (item.separator or item.header))
 end
@@ -360,9 +354,8 @@ function List:select(idx, activate)
     if #self.items == 0 then self.selected = nil return end
     idx = math.max(1, math.min(idx, #self.items))
     if not selectable(self.items[idx]) then
-        -- So' recusar o indice travava a seta em cima do separador: o usuario apertava
-        -- para baixo e nada acontecia. Anda na mesma direcao ate achar item de verdade,
-        -- e se nao houver, volta procurando para o outro lado.
+        -- Just refusing the index would stick the arrow on a separator. Keep going in the same
+        -- direction until a real item, and if there is none, look the other way.
         local step = (self.selected and idx < self.selected) and -1 or 1
         local j = idx + step
         while j >= 1 and j <= #self.items and not selectable(self.items[j]) do j = j + step end
@@ -388,9 +381,9 @@ function List:onMouse(ev, btn, lx, ly, dir)
     elseif ev == "mouse_click" then
         local idx = (self.scroll or 0) + ly
         if idx > #(self.items or {}) then
-            -- Espaco vazio depois do ultimo item: e' onde vai o menu "colar / nova pasta".
-            -- Sem isto o clique morria aqui e o app nem ficava sabendo. (Mesmo papel do
-            -- onEmpty do iconview.)
+            -- Empty space after the last item: that is where the "paste / new folder" menu goes.
+            -- Without this the click died here and the app never knew. (Same role as iconview's
+            -- onEmpty.)
             if self.onEmpty then self.onEmpty(self, btn, lx, ly) end
             return
         end
@@ -422,16 +415,16 @@ function ui.list(o)
 end
 
 -- ---------------------------------------------------------------- IconView
--- Grade de icones. Desenha a area de trabalho e as janelas de pasta: as duas mostram a
--- mesma coisa (o conteudo de uma pasta), entao mostram do mesmo jeito.
+-- Icon grid. Draws the desktop and the folder windows: both show the same thing (the contents of a
+-- folder), so they show it the same way.
 --
--- Cada entrada e' { name = , icon = , path = , isDir = , spec = }. Quem monta a lista e' o
--- app; este widget so' posiciona, seleciona e avisa.
+-- Each entry is { name = , icon = , path = , isDir = , spec = }. The app builds the list; this
+-- widget only places, selects and notifies.
 local icons = require("lib.icons")
 
 local IconView = setmetatable({}, Widget) IconView.__index = IconView
--- 12 de largura deixa 11 colunas para o nome, o suficiente para "Perifericos".
--- Altura: 4 linhas de icone + 1 de nome.
+-- 12 wide leaves 11 columns for the name, enough for "Peripherals". Height: 4 icon rows + 1 for the
+-- name.
 IconView.ICON_W, IconView.ICON_H = 12, 5
 local ICON_DX = math.floor((IconView.ICON_W - 1 - icons.COLS) / 2)
 
@@ -439,8 +432,8 @@ function IconView:cols() return math.max(1, math.floor(self.w / self.ICON_W)) en
 function IconView:visibleRows() return math.max(1, math.floor(self.h / self.ICON_H)) end
 function IconView:rowCount() return math.ceil(#(self.entries or {}) / self:cols()) end
 function IconView:maxScroll() return math.max(0, self:rowCount() - self:visibleRows()) end
--- Passo da grade: o que sobra de espaco vira respiro entre os icones, e a grade fica no meio.
--- A ultima coluna nunca e' usada: e' o lugar da barra de rolagem.
+-- Grid step: leftover space becomes breathing room between icons, and the grid is centred. The last
+-- column is never used: it belongs to the scroll bar.
 function IconView:step()
     local cols = self:cols()
     local dx = math.max(self.ICON_W, math.floor(self.w / cols))
@@ -478,7 +471,7 @@ function IconView:select(idx, activate)
     self:invalidate()
 end
 
--- Canto do icone `i` na tela, ou nil se ele estiver fora da parte visivel.
+-- Corner of icon `i` on screen, or nil if it is outside the visible part.
 function IconView:slotAt(i)
     local cols = self:cols()
     local row = math.floor((i - 1) / cols) - (self.scroll or 0)
@@ -487,11 +480,11 @@ function IconView:slotAt(i)
     return self.x + off + ((i - 1) % cols) * dx, self.y + row * dy
 end
 
--- x, y em coordenadas do formulario.
+-- x, y in form coordinates.
 function IconView:indexAt(x, y)
     for i = 1, #(self.entries or {}) do
         local ix, iy = self:slotAt(i)
-        -- A area clicavel inclui a linha do nome: e' o alvo maior e o mais obvio de acertar.
+        -- The clickable area includes the name row: the largest and most obvious target.
         if ix and x >= ix and x < ix + self.ICON_W - 1 and y >= iy and y <= iy + icons.ROWS then
             return i
         end
@@ -533,8 +526,8 @@ function IconView:onMouse(ev, btn, lx, ly, dir)
         if self.onEmpty then self.onEmpty(self, btn, x, y) end
         return
     end
-    -- Clique duplo abre, clique simples so' seleciona: sem isso nao da para escolher um
-    -- icone para renomear ou apagar sem abrir o programa junto.
+    -- Double click opens, single click only selects: otherwise you could not pick an icon to rename
+    -- or delete it without opening the program.
     local now = os.clock()
     local dbl = self.lastClick and self.lastClickIdx == i and now - self.lastClick < 0.5
     self.lastClick, self.lastClickIdx = now, i
@@ -575,7 +568,7 @@ local Checkbox = setmetatable({}, Widget) Checkbox.__index = Checkbox
 function Checkbox:draw(t)
     local focused = self.form.focused == self
     t.setCursorPos(self.x, self.y)
-    -- Foco = cores invertidas, a mesma regra do botao e da lista.
+    -- Focus = inverted colours, the same rule as the button and the list.
     local bg = focused and theme.selBg or (self.bg or self.form.bg)
     local fg = focused and theme.selFg or (self.fg or self.form.fg)
     t.setBackgroundColor(bg)
@@ -600,9 +593,9 @@ function ui.checkbox(o)
     return c
 end
 
--- ---------------------------------------------------------------- Group (caixa de grupo)
--- Agrupa campos que tratam do mesmo assunto, com titulo na borda. Nao captura clique nem
--- foco: e so a moldura; os campos continuam sendo filhos do form, posicionados por dentro.
+-- ---------------------------------------------------------------- Group (group box)
+-- Groups fields about the same subject, with a title on the border. It takes no clicks and no
+-- focus: just the frame; the fields are still children of the form.
 local Group = setmetatable({}, Widget) Group.__index = Group
 function Group:draw(t)
     draw.etched(t, self.x, self.y, self.w, self.h, self.bg or self.form.bg, self.text)
@@ -645,19 +638,19 @@ function Dropdown:draw(t)
     t.setTextColor(self.fg or theme.inputFg)
     t.write(pad(self:current(), self.w - 2))
     draw.caps(t, self.x, self.y, self.w, self.bg or theme.inputBg, false)
-    -- A seta (\31 e' o triangulo da fonte do CC) fecha o campo, acesa quando ele tem o foco.
+    -- The arrow (\31 is the triangle in the CC font) closes the field, lit when it has focus.
     t.setCursorPos(self.x + self.w - 1, self.y)
     t.setBackgroundColor(focused and theme.selBg or theme.shadow)
     t.setTextColor(theme.selFg)
     t.write("\31")
 end
 function Dropdown:open()
-    -- O y do widget e' do conteudo do form; o menu abre na TELA. Sem descontar a rolagem, a
-    -- lista aparecia longe do campo num formulario rolado.
+    -- The widget's y belongs to the form content; the menu opens on the SCREEN. Without subtracting
+    -- the scroll, the list showed up far from the field in a scrolled form.
     local _, H = term.current().getSize()
     local y = self.y - (self.form and not self.pinned and self.form.scroll or 0)
     local h = math.min(#self.items, 10)
-    -- Abre para baixo; sem espaco, para cima. Nunca por cima do proprio campo.
+    -- Opens downwards; with no room, upwards. Never over the field itself.
     local top = (y + h > H and y - h >= 1) and y - h or y + 1
     local idx = ui.menu(self.items, self.x, top, self.w, { render = self.render,
         selected = self.selected, bg = theme.inputBg, fg = theme.inputFg })
@@ -675,25 +668,23 @@ end
 function Dropdown:activate() self:open() end
 function ui.dropdown(o) return newWidget(Dropdown, o, { w = 12, h = 1, focusable = true, items = {}, selected = 1 }) end
 
--- ---------------------------------------------------------------- fila de botoes
--- Uma fila que se ajusta sozinha: quando os botoes nao cabem na largura, ela quebra para
--- CIMA, empilhando linhas a partir da ancora de baixo. Antes disso cada app montava a fila
--- na mao somando larguras, e o que passava da borda simplesmente sumia — foi assim que o
--- botao "Ir para" do Arquivos desapareceu numa tela de 51 colunas.
+-- ---------------------------------------------------------------- button row
+-- A row that adjusts itself: when the buttons do not fit the width it wraps UPWARDS, stacking lines
+-- from the bottom anchor.
 --
---   local barra = ui.row(f, { bottom = 1, items = {
---       { text = "&Abrir", onClick = abrir },
---       { text = "&Nova pasta", onClick = nova, alt = true },
+--   local bar = ui.row(f, { bottom = 1, items = {
+--       { text = "&Open", onClick = open },
+--       { text = "&New folder", onClick = new, alt = true },
 --   } })
---   f:add(ui.list { x = 1, y = 2, w = "fill", fillTo = barra })
+--   f:add(ui.list { x = 1, y = 2, w = "fill", fillTo = bar })
 --
--- A fila entra no form antes da lista, porque o fillTo so enxerga quem ja foi adicionado.
+-- The row goes in the form before the list, because fillTo only sees what was already added.
 local Row = setmetatable({}, Widget) Row.__index = Row
 
 function Row:onLayout(W, H)
     local gap = self.gap or 1
     local x, lines = self.x, 1
-    -- Primeira passada: descobre quantas linhas a fila vai ocupar.
+    -- First pass: finds out how many lines the row will take.
     for _, b in ipairs(self.buttons) do
         if x > self.x and x + b.w - 1 > W then lines = lines + 1 x = self.x end
         x = x + b.w + gap
@@ -701,7 +692,7 @@ function Row:onLayout(W, H)
     self.lines = lines
     self.h = lines
     self.y = math.max(1, H - (self.bottomAnchor or 0) - (lines - 1))
-    -- Segunda: posiciona de verdade, agora que a altura e conhecida.
+    -- Second: places it for real, now that the height is known.
     local y = self.y
     x = self.x
     for _, b in ipairs(self.buttons) do
@@ -711,7 +702,7 @@ function Row:onLayout(W, H)
     end
 end
 
-function Row:draw() end   -- quem desenha sao os botoes, que estao no form
+function Row:draw() end   -- the buttons draw themselves; they are in the form
 
 function ui.row(f, opts)
     local r = newWidget(Row, {
@@ -723,7 +714,7 @@ function ui.row(f, opts)
     for _, spec in ipairs(opts.items or {}) do
         r.buttons[#r.buttons + 1] = f:add(ui.button(spec))
     end
-    -- Posiciona ja, para quem consultar r.y logo depois (o fillTo da lista) ver o valor certo.
+    -- Place it now, so whoever reads r.y right after (the list's fillTo) sees the right value.
     local W, H = (f.term or term.current()).getSize()
     r:onLayout(W, H)
     return r
@@ -740,7 +731,7 @@ function ui.form(o)
     f.fg = f.fg or theme.appFg
     f.dirty = true
     f.running = false
-    f.term = f.term   -- opcional: desenhar em outro redirect
+    f.term = f.term   -- optional: draw on another redirect
     return f
 end
 
@@ -748,8 +739,8 @@ function Form:add(w)
     w.form = self
     captureLayout(w)
     self.widgets[#self.widgets + 1] = w
-    -- O foco comeca no conteudo (lista, campo), nao no primeiro botao: a fila entra no form
-    -- antes da lista por causa das ancoras, e um botao aceso parecia ja ter sido apertado.
+    -- Focus starts on the content (list, field), not on the first button: the row goes in before
+    -- the list because of the anchors, and a lit button looked already pressed.
     local onButton = getmetatable(self.focused) == Button and w.takesEnter
     if w.focusable and w.visible ~= false and (not self.focused or onButton) then self.focused = w end
     self.dirty = true
@@ -762,9 +753,8 @@ function Form:remove(w)
     self.dirty = true
 end
 
--- Resolve as ancoras contra o tamanho atual. Roda na ordem em que os widgets foram
--- adicionados, entao `fillTo` so enxerga quem entrou antes — e por isso a barra de botoes
--- do rodape e adicionada antes da lista que vai ate ela.
+-- Resolves the anchors against the current size. Runs in the order widgets were added, so `fillTo`
+-- only sees who came before; that is why the footer button bar is added before the list.
 function Form:layout(W, H)
     if not W then W, H = (self.term or term.current()).getSize() end
     self.lastW, self.lastH = W, H
@@ -780,9 +770,9 @@ function Form:layout(W, H)
         end
         if w.onLayout then w:onLayout(W, H) end
     end
-    -- Widget escondido nao pode ficar com o foco: o teclado sumiria dentro dele sem
-    -- nenhum sinal na tela. Acontece com a barra lateral do Arquivos, que some no F9 e
-    -- em tela estreita — e o `visible` dela e decidido agora, dentro do onLayout acima.
+    -- A hidden widget must not keep the focus: keystrokes would vanish in it with no sign on
+    -- screen. It happens with the Files sidebar, whose `visible` is decided just now, inside the
+    -- onLayout above.
     local foc = self.focused
     if foc and (foc.visible == false or foc.disabled) then
         self.focused = nil
@@ -796,14 +786,13 @@ function Form:clear()
     self.dirty = true
 end
 
--- Rolagem do form: os widgets continuam com coordenadas absolutas, o form e' que tem
--- um viewport. Serve para formularios mais altos que a janela (ex.: Configuracoes).
+-- Form scrolling: widgets keep absolute coordinates; the form has the viewport.
 function Form:viewHeight()
     local _, h = (self.term or term.current()).getSize()
     return h
 end
 
--- Mostra so' os widgets da aba `name`; quem nao tem `tab` fica sempre visivel.
+-- Shows only the widgets of tab `name`; those without `tab` are always visible.
 function Form:showTab(name)
     for _, w in ipairs(self.widgets) do
         if w.tab then w.visible = w.tab == name end
@@ -813,8 +802,8 @@ function Form:showTab(name)
     self.dirty = true
 end
 
--- Widget com `pinned = true` fica preso na tela: nao rola com o conteudo e nao
--- conta para a altura rolavel. Serve para barra de navegacao e rodape.
+-- A widget with `pinned = true` stays on screen: it does not scroll with the content and does not
+-- count in the scrollable height. For navigation bars and footers.
 function Form:contentHeight()
     local bottom = 0
     for _, w in ipairs(self.widgets) do
@@ -836,7 +825,7 @@ function Form:scrollTo(n, H)
     return s
 end
 
--- Traz o widget para dentro do viewport; sem isso o Tab manda o foco para fora da tela.
+-- Brings the widget into the viewport; without this Tab sends the focus off screen.
 function Form:reveal(w)
     if not w or w.pinned then return end
     local H = self:viewHeight()
@@ -879,8 +868,8 @@ function Form:draw()
     if self.onDraw then self.onDraw(self, t) end
     local off = math.max(0, math.min(self.scroll or 0, self:maxScroll(H)))
     self.scroll = off
-    -- ponytail: desloca o y do widget so' durante o desenho e devolve em seguida. Custa uma
-    -- mutacao temporaria, mas nenhum widget precisa saber que o form rola.
+    -- ponytail: shifts the widget's y only while drawing and puts it back. No widget needs to know
+    -- the form scrolls.
     for _, w in ipairs(self.widgets) do
         if w.visible ~= false then
             local y0 = w.y
@@ -899,8 +888,8 @@ function Form:draw()
     self.dirty = false
 end
 
--- y = coordenada no espaco do conteudo; rawY = coordenada na tela. Widget preso
--- (pinned) vive na tela, os outros no conteudo.
+-- y = coordinate in content space; rawY = coordinate on screen. Pinned widgets live on the screen,
+-- the others in the content.
 function Form:widgetAt(x, y, rawY)
     for i = #self.widgets, 1, -1 do
         local w = self.widgets[i]
@@ -909,14 +898,13 @@ function Form:widgetAt(x, y, rawY)
     return nil
 end
 
--- Linha do widget para traduzir o clique: preso usa a da tela, o resto a do conteudo.
+-- Widget row for translating the click: pinned uses the screen one, the rest the content one.
 local function localY(w, y, rawY)
     return (w.pinned and (rawY or y) or y) - w.y + 1
 end
 
--- Alt+letra: procura o widget visivel com aquele atalho e aciona.
--- O casamento e' pelo codigo da tecla e nao pelo evento char, porque Alt+letra nem sempre
--- gera char no CC.
+-- Alt+letter: looks for the visible widget with that shortcut and triggers it. Matched by key code
+-- and not by the char event, because Alt+letter does not always produce a char in CC.
 function Form:pressMnemonic(code)
     for _, w in ipairs(self.widgets) do
         if w.visible ~= false and not w.disabled and w.activate and w.text then
@@ -932,7 +920,7 @@ function Form:pressMnemonic(code)
 end
 
 function Form:handle(ev, a, b, c)
-    -- Coordenada do mouse chega na tela; os widgets vivem no espaco do conteudo.
+    -- Mouse coordinates arrive in screen space; widgets live in content space.
     local rawC = c
     if ev == "mouse_click" or ev == "mouse_drag" or ev == "mouse_up" or ev == "mouse_scroll" then
         c = (c or 0) + (self.scroll or 0)
@@ -953,8 +941,7 @@ function Form:handle(ev, a, b, c)
         if ev == "mouse_up" then self.mouseTarget = nil end
         return true
     elseif ev == "mouse_scroll" then
-        -- So' widget que rola de verdade consome; senao o form inteiro rola (um label
-        -- embaixo do cursor nao pode engolir a roda do mouse).
+        -- Only a widget that really scrolls consumes it; otherwise the whole form scrolls.
         local w = self:widgetAt(b, c, rawC)
         if w and w.scrollable then w:onMouse(ev, nil, b - w.x + 1, localY(w, c, rawC), a) return true end
         if self:maxScroll() > 0 then self:scrollTo((self.scroll or 0) + a) return true end
@@ -965,7 +952,7 @@ function Form:handle(ev, a, b, c)
         elseif a == keys.leftShift or a == keys.rightShift then
             self.shiftHeld = true
         elseif a == keys.leftAlt or a == keys.rightAlt then
-            self.dirty = true          -- as letras de atalho acendem enquanto o Alt esta preso
+            self.dirty = true          -- shortcut letters light up while Alt is held
         elseif ui.altHeld() and self:pressMnemonic(a) then
             return true
         elseif (a == keys.enter or a == keys.numPadEnter) and self.defaultButton
@@ -993,7 +980,7 @@ function Form:handle(ev, a, b, c)
     return false
 end
 
--- Loop principal. onEvent(f, ev, ...) recebe TODOS os eventos (timers, rednet, etc) antes dos widgets.
+-- Main loop. onEvent(f, ev, ...) gets ALL events (timers, rednet, etc) before the widgets.
 function Form:run()
     self.running = true
     while self.running do
@@ -1001,7 +988,7 @@ function Form:run()
         local ev = pack(os.pullEvent())
         if self.onEvent then
             if self.onEvent(self, table.unpack(ev, 1, ev.n)) == true then
-                -- consumido
+                -- consumed
             else
                 self:handle(table.unpack(ev, 1, ev.n))
             end
@@ -1013,10 +1000,10 @@ end
 
 function Form:stop() self.running = false end
 
--- ---------------------------------------------------------------- Dialogos modais
--- Abre uma janela filha centralizada em term.current(), roda um form nela e restaura o fundo.
--- opts: { title, w, h, build = function(f, win, dlg) end, x, y }
--- Retorna o que dlg.result contiver ao fechar.
+-- ---------------------------------------------------------------- Modal dialogs
+-- Opens a child window centred on term.current(), runs a form in it and restores the background.
+-- opts: { title, w, h, build = function(f, win, dlg) end, x, y }. Returns whatever dlg.result holds
+-- when it closes.
 function ui.dialog(opts)
     local parent = term.current()
     local pw, ph = parent.getSize()
@@ -1024,7 +1011,7 @@ function ui.dialog(opts)
     local h = math.min(opts.h or 8, ph)
     local x = opts.x or math.floor((pw - w) / 2) + 1
     local y = opts.y or math.floor((ph - h) / 2) + 1
-    -- salva o fundo, com uma linha a mais em cima e embaixo: e' onde passa o fio do contorno
+    -- save the background, with one extra row above and below for the outline
     local saved
     if parent.getLine then
         saved = {}
@@ -1048,10 +1035,10 @@ function ui.dialog(opts)
     dlg.contentY = titleH + 1
     function dlg.close(result) dlg.result = result f:stop() end
     if opts.build then opts.build(f, dlg) end
-    -- Timer do programa que toca com o dialogo aberto: guarda e devolve no fim. Sem isso o
-    -- Relogio e o Tarefas paravam de se atualizar depois de qualquer pergunta.
+    -- A program timer that fires with the dialog open: keep it and give it back at the end. Without
+    -- this the Clock and Tasks stopped updating after any question.
     local late = {}
-    -- loop proprio para converter coordenadas do mouse
+    -- its own loop, to convert the mouse coordinates
     local prev = term.redirect(win)
     f.running = true
     while f.running do
@@ -1069,8 +1056,8 @@ function ui.dialog(opts)
         elseif name == "key" and ev[2] == keys.escape and opts.escape ~= false then
             dlg.close(nil)
         elseif name == "term_resize" then
-            -- A janela mudou de tamanho com o dialogo aberto: ele volta para o meio. O fundo
-            -- guardado e' do tamanho velho; quem chamou se redesenha quando o dialogo fechar.
+            -- The window changed size with the dialog open: it goes back to the middle. The saved
+            -- background has the old size; the caller redraws itself when the dialog closes.
             pw, ph = parent.getSize()
             x = math.max(1, math.min(opts.x or math.floor((pw - w) / 2) + 1, pw - w + 1))
             y = math.max(1, math.min(opts.y or math.floor((ph - h) / 2) + 1, ph - h + 1))
@@ -1088,7 +1075,7 @@ function ui.dialog(opts)
     end
     term.redirect(prev)
     win.setVisible(false)
-    -- restaura o fundo
+    -- restore the background
     if saved then
         for i = -1, h do
             local l = saved[i]
@@ -1099,10 +1086,9 @@ function ui.dialog(opts)
     return dlg.result
 end
 
--- Posiciona uma fila de botoes numa caixa de `width` colunas, quebrando quando nao cabe.
--- Devolve as posicoes e quantas linhas ocupou. Medir e posicionar tem de sair do MESMO
--- calculo: quando eram dois calculos separados, a estimativa reservava duas linhas e a
--- colocacao usava uma, e a fila subia para o topo do dialogo por cima do texto.
+-- Places a button row in a box of `width` columns, wrapping when it does not fit. Returns the
+-- positions and how many lines it took. Measuring and placing must come from the SAME computation,
+-- or the row can end up on top of the text.
 local function layoutButtons(buttons, width)
     local place, x, lines = {}, 1, 1
     for _, b in ipairs(buttons) do
@@ -1111,7 +1097,7 @@ local function layoutButtons(buttons, width)
         place[#place + 1] = { b = b, x = x, line = lines, w = bw }
         x = x + bw + 1
     end
-    -- Numa unica linha os botoes ficam encostados a direita, como no Windows.
+    -- On a single line the buttons go to the right, as in Windows.
     if lines == 1 then
         local used = x - 2
         local shift = math.max(0, width - used)
@@ -1120,7 +1106,7 @@ local function layoutButtons(buttons, width)
     return place, lines
 end
 
--- Mede a caixa de um dialogo de texto+botoes, sempre dentro do que a janela comporta.
+-- Measures the box of a text+buttons dialog, always within what the window can hold.
 local function dialogBox(text, title, buttons, wantW)
     local pw, ph = term.current().getSize()
     local minW = 0
@@ -1144,7 +1130,7 @@ local function buttonsRow(f, dlg, buttons)
         })
     end
     f:setFocus(made[#made])
-    -- Enter aciona o ultimo (OK/Sim), Esc o primeiro (Cancelar/Nao), como no Windows.
+    -- Enter triggers the last one (OK/Yes), Esc the first (Cancel/No), as in Windows.
     f.defaultButton = made[#made]
     if #made > 1 then f.cancelButton = made[1] end
     return made
@@ -1156,11 +1142,11 @@ function ui.msgbox(text, title, opts)
     local wanted = opts.w or math.max(24, #tostring(text) + 4)
     local w, h, _, rows = dialogBox(text, title, buttons, wanted)
     return ui.dialog {
-        title = title or "Aviso", w = w, h = h,
+        title = title or "Notice", w = w, h = h,
         build = function(f, dlg)
             local top = dlg.contentY
-            -- Altura minima 1: numa janela apertada o dialogo encolhe, mas nunca fica com
-            -- area de texto negativa (antes disso o texto ia parar embaixo dos botoes).
+            -- Minimum height 1: in a tight window the dialog shrinks, but its text area never goes
+            -- negative.
             local space = math.max(1, dlg.h - rows - top + 1)
             f:add(ui.text { x = 2, y = top, w = math.max(1, w - 2), h = space, text = text })
             buttonsRow(f, dlg, buttons)
@@ -1171,13 +1157,13 @@ end
 function ui.confirm(text, title, opts)
     opts = opts or {}
     local buttons = {
-        { text = opts.no or "&Nao", value = false, alt = true },
-        { text = opts.yes or "&Sim", value = true },
+        { text = opts.node or "&No", value = false, alt = true },
+        { text = opts.yes or "&Yes", value = true },
     }
     local wanted = opts.w or math.max(28, #tostring(text) + 4)
     local w, h, _, rows = dialogBox(text, title, buttons, wanted)
     local r = ui.dialog {
-        title = title or "Confirmar", w = w, h = h,
+        title = title or "Confirm", w = w, h = h,
         build = function(f, dlg)
             local top = dlg.contentY
             local space = math.max(1, dlg.h - rows - top + 1)
@@ -1191,14 +1177,14 @@ end
 function ui.prompt(text, default, title, opts)
     opts = opts or {}
     local buttons = {
-        { text = "&Cancelar", value = nil, alt = true },
+        { text = "&Cancel", value = nil, alt = true },
         { text = "&OK", value = "__ok" },
     }
-    -- O rotulo e o campo ocupam duas linhas alem do titulo e dos botoes.
+    -- The label and the field take two lines besides the title and the buttons.
     local w, h, _, rows = dialogBox(nil, title, buttons, opts.w or 34)
     h = math.min(h + 2, select(2, term.current().getSize()))
     return ui.dialog {
-        title = title or "Digite", w = w, h = h,
+        title = title or "Type", w = w, h = h,
         build = function(f, dlg)
             local top = dlg.contentY
             f:add(ui.label { x = 2, y = top, w = math.max(1, w - 2), text = tostring(text) })
@@ -1215,7 +1201,7 @@ function ui.prompt(text, default, title, opts)
     }
 end
 
--- Menu popup (lista) em (x, y). Retorna o indice escolhido ou nil.
+-- Popup menu (list) at (x, y). Returns the chosen index or nil.
 function ui.menu(items, x, y, w, opts)
     opts = opts or {}
     local pw, ph = term.current().getSize()
@@ -1233,7 +1219,7 @@ function ui.menu(items, x, y, w, opts)
         build = function(f, dlg)
             local l = f:add(ui.list {
                 x = 1, y = 1, w = w, h = h, items = items, activateOnClick = true,
-                -- Um espaco antes do texto: colado na borda, o menu parecia cortado.
+                -- A space before the text: against the border, the menu looked cut.
                 render = function(it) return " " .. List.itemText(opts, it) end,
                 bg = opts.bg or theme.face, fg = opts.fg or theme.faceFg, selected = opts.selected,
                 onActivate = function(_, _, idx) dlg.close(idx) end,
@@ -1243,7 +1229,7 @@ function ui.menu(items, x, y, w, opts)
     }
 end
 
--- Barra de progresso modal simples para tarefas longas: retorna { set(frac, label), close() }.
+-- Simple modal progress bar for long tasks: returns { set(frac, label), close() }.
 function ui.busy(title, text)
     local pw = term.current().getSize()
     local w = math.min(36, pw)
@@ -1252,7 +1238,7 @@ function ui.busy(title, text)
     local x, y = math.floor((pw - w) / 2) + 1, math.floor((ph - 5) / 2) + 1
     local win = window.create(parent, x, y, w, 5, true)
     local f = ui.form { term = win, bg = theme.dialogBg, fg = theme.dialogFg }
-    f:add(ui.label { x = 1, y = 1, w = w, text = " " .. (title or "Aguarde"), bg = theme.dialogTitleBg, fg = theme.dialogTitleFg })
+    f:add(ui.label { x = 1, y = 1, w = w, text = " " .. (title or "Please wait"), bg = theme.dialogTitleBg, fg = theme.dialogTitleFg })
     local lbl = f:add(ui.label { x = 2, y = 3, w = w - 2, text = text or "" })
     local bar = f:add(ui.progress { x = 2, y = 4, w = w - 2, value = 0, max = 1 })
     f:draw()

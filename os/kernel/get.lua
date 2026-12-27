@@ -1,10 +1,10 @@
--- `wget`, `pastebin` e `instalar` no Terminal do Mosaic (o boot.lua cria os apelidos).
+-- `wget`, `pastebin` and `install` in the Mosaic Terminal (boot.lua creates the aliases).
 --
--- wget e pastebin continuam sendo os da ROM. A diferenca vem depois: programa que apareceu na
--- pasta e' oferecido para o menu Programas, em vez de ficar solto na raiz. Nada muda de lugar
--- sem a pessoa responder.
+-- wget and pastebin are still the ROM ones. The difference comes after: a program that showed up in
+-- the folder is offered to the Programs menu instead of staying loose in the root. Nothing moves
+-- without the person answering.
 local ROM = { wget = "/rom/programs/http/wget.lua", pastebin = "/rom/programs/http/pastebin.lua" }
-local cmd = arg and arg[0] or "instalar"
+local cmd = arg and arg[0] or "install"
 local args = { ... }
 
 local registry = mosaic.require("apps.registry")
@@ -24,7 +24,7 @@ local function snapshot()
     return files, folders
 end
 local function ask(text)
-    write(text .. " (S/n) ")
+    write(text .. " (Y/n) ")
     return not read():lower():match("^%s*n")
 end
 local function say(color, text)
@@ -32,15 +32,15 @@ local function say(color, text)
     print(text)
     term.setTextColor(colors.white)
 end
--- Instala um arquivo que ja esta na mao. Devolve true se foi para o menu.
+-- Installs a file that is already here. Returns true if it went to the menu.
 local function put(main, link)
     local plan, err = programs.prepare(main, link)
     if plan and plan.old and not plan.same
-        and not ask(plan.name .. " ja esta em Programas. Trocar por este?") then return false end
+        and not ask(plan.name .. " is already in Programs. Replace it with this one?") then return false end
     local done
     if plan then done, err = programs.install(plan) end
     if not done then printError(err) return false end
-    say(colors.lime, done.name .. " esta em Programas. Aqui no Terminal: " .. done.id)
+    say(colors.lime, done.name .. " is in Programs. Here in the Terminal: " .. done.id)
     mosaic.emit("apps_changed")
     return true
 end
@@ -53,18 +53,19 @@ local function run()
     local link = programs.parseLink(cmd .. " " .. table.concat(args, " "))
     local url = link and link.url
 
-    -- Instalador de fora que toma o boot: sem isto o Mosaic nao voltaria no proximo reinicio.
+    -- An outside installer that takes over the boot: without this Mosaic would not come back on the
+    -- next restart.
     local startup = fsx.read("/startup.lua")
     if startup0 and startup ~= startup0 and not (startup or ""):find("/os/boot.lua", 1, true) then
         print("")
-        say(colors.yellow, "Este instalador trocou o /startup.lua: o Mosaic nao vai mais abrir ao ligar.")
-        if ask("Devolver o do Mosaic e guardar o outro em Programas?") then
-            if not startup or put({ name = (args[2] and fs.getName(args[2]):gsub("%W.*$", "") or "outro") .. "-inicio.lua",
+        say(colors.yellow, "This installer replaced /startup.lua: Mosaic will no longer open at startup.")
+        if ask("Restore the Mosaic one and keep the other in Programs?") then
+            if not startup or put({ name = (args[2] and fs.getName(args[2]):gsub("%W.*$", "") or "other") .. "-startup.lua",
                 data = startup }) then fsx.write("/startup.lua", startup0) end
         end
     end
 
-    -- Dentro de /apps ja esta no lugar; dentro de /os nao e' programa de ninguem.
+    -- Inside /apps it is already in place; inside /os it is nobody's program.
     local top = "/" .. dir .. "/"
     if top:match("^/apps/") then mosaic.emit("apps_changed") return end
     if top:match("^/os/") or top:match("^/rom/") then return end
@@ -77,29 +78,29 @@ local function run()
 
     print("")
     if #new == 1 and not folders then
-        if ask("Colocar " .. new[1].name .. " em Programas?")
+        if ask("Put " .. new[1].name .. " in Programs?")
             and put({ name = new[1].name, data = fsx.readBinary(new[1].path) }, not link.run and url or nil) then
             fs.delete(new[1].path)
         end
         return
     end
 
-    -- Varios arquivos dependem uns dos outros pelo caminho: ficam onde estao e ganham um atalho.
-    print("Vieram varios arquivos. Qual deles abre o programa? (Enter = nenhum)")
+    -- Several files depend on each other by path: they stay where they are and get a shortcut.
+    print("Several files arrived. Which one opens the program? (Enter = none)")
     local pick = read(nil, nil, function(s) return fs.complete(s, dir) end)
     if not pick:match("%S") then return end
     local path = shell.resolveProgram(pick) or shell.resolve(pick)
-    if not fs.exists(path) or fs.isDir(path) then printError("Nao achei " .. pick) return end
+    if not fs.exists(path) or fs.isDir(path) then printError("Could not find " .. pick) return end
     local name = fs.getName(path):gsub("%.lua$", "")
     shortcut.create(registry.PROGRAMS_DIR, { name = name, path = "/" .. path })
-    say(colors.lime, name .. " ganhou um atalho em Programas.")
+    say(colors.lime, name .. " now has a shortcut in Programs.")
     mosaic.emit("apps_changed")
 end
 run()
 
--- Aberto pelo Instalar, a janela fecharia antes de dar para ler o que o instalador disse.
+-- Opened by Install, the window would close before anyone could read what the installer said.
 if mosaic.holdOnError() then
     print("")
-    say(colors.yellow, "Pressione qualquer tecla para fechar.")
+    say(colors.yellow, "Press any key to close.")
     os.pullEvent("key")
 end

@@ -1,24 +1,22 @@
--- Camera e rasterizador 3D, desenhando num canvas de sub-pixel do lib/pixel.
+-- 3D camera and rasteriser, drawing on a lib/pixel sub-pixel canvas.
 --
 --   local three = mosaic.lib("three")
 --   local frame = three.frame(canvas)
 --   frame:setCamera(0, 2, -6, 0.2, 0, 0)
 --   frame:draw({ { model = m } })
 --
--- Escrito olhando a arquitetura do Pine3D (quadro, camera, objeto, modelo, buffer), mas nao
--- e' ele: o Pine3D e' dependencia externa instalada por pastebin, e o CLAUDE.md deste projeto
--- proibe dependencia externa. As diferencas que importam:
+-- Written after studying Pine3D's architecture (frame, camera, object, model, buffer), but it is
+-- not Pine3D: this project takes no external dependencies. What differs:
 --
---   * saida em sub-pixel (2x3 por celula), entao 102x57 pontos numa tela de 51x19;
---   * z-buffer por ponto em vez de ordenar poligono, o que acerta malha que se atravessa;
---   * as cores passam pela paleta do Mosaic, que remapeia 7 das 16;
---   * entra no manifest com sha1, como todo arquivo nosso.
+--   * sub-pixel output (2x3 per cell), so 102x57 points on a 51x19 screen;
+--   * a z-buffer per point instead of sorting polygons, which gets crossing meshes right;
+--   * colours go through the Mosaic palette, which remaps 7 of the 16.
 --
--- Convencoes: mao esquerda. Com a camera sem giro, +x vai para a direita, +y para cima e
--- **+z para dentro da tela**. `setCamera(0, 0, -5)` olha para a origem.
+-- Conventions: left-handed. With an unturned camera +x goes right, +y up and **+z into the
+-- screen**. `setCamera(0, 0, -5)` looks at the origin.
 local three = {}
 
-three.NEAR = 0.05        -- nada mais perto que isso e' desenhado
+three.NEAR = 0.05        -- nothing closer than this is drawn
 
 local Frame = {}
 Frame.__index = Frame
@@ -28,7 +26,7 @@ function three.frame(canvas)
         canvas = canvas,
         cam = { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 },
         fov = 70,
-        cull = false,        -- ver o comentario em Frame:draw
+        cull = false,        -- see the comment in Frame:draw
         zbuf = {},
     }, Frame)
     f:setFoV(70)
@@ -47,85 +45,80 @@ function Frame:setCamera(x, y, z, rx, ry, rz)
     return self
 end
 
-function Frame:setFoV(graus)
-    self.fov = math.max(10, math.min(170, graus or 70))
+function Frame:setFoV(degrees)
+    self.fov = math.max(10, math.min(170, degrees or 70))
     return self
 end
 
--- Coloca a camera olhando para um ponto, a uma distancia, com os dois angulos. E' o jeito
--- que uma pre-visualizacao gira: o alvo fica parado e a camera anda em volta.
-function Frame:orbit(alvo, dist, giro, altura)
-    local cx = math.cos(altura) * dist
-    self.cam.x = alvo[1] - math.sin(giro) * cx
-    self.cam.y = alvo[2] + math.sin(altura) * dist
-    self.cam.z = alvo[3] - math.cos(giro) * cx
-    self.cam.ry = giro
-    self.cam.rx = -altura
+-- Points the camera at a target, from a distance, with both angles. This is how a preview spins:
+-- the target stays and the camera goes around it.
+function Frame:orbit(target, dist, spin, height)
+    local cx = math.cos(height) * dist
+    self.cam.x = target[1] - math.sin(spin) * cx
+    self.cam.y = target[2] + math.sin(height) * dist
+    self.cam.z = target[3] - math.cos(spin) * cx
+    self.cam.ry = spin
+    self.cam.rx = -height
     return self
 end
 
--- Senos, cossenos e escala do quadro. Calcular isso custa quatro trigonometricas e uma
--- tabela, entao quem desenha em laco pede uma vez com `frame:begin()` e reaproveita.
+-- Sines, cosines and scale of the frame. Computing this costs four trig calls and a table, so
+-- whoever draws in a loop asks once with `frame:begin()` and reuses it.
 function Frame:begin()
     local c = self.cam
     local canvas = self.canvas
     return {
         sinY = math.sin(c.ry), cosY = math.cos(c.ry),
         sinX = math.sin(c.rx), cosX = math.cos(c.rx),
-        sinZ = math.sin(c.rz), cosZ = math.cos(c.rz), temZ = c.rz ~= 0,
+        sinZ = math.sin(c.rz), cosZ = math.cos(c.rz), hasZ = c.rz ~= 0,
         camX = c.x, camY = c.y, camZ = c.z,
-        -- O buffer comeca em 1, entao o meio de w pontos e (w + 1) / 2, nao w / 2. Com w / 2
-        -- a imagem inteira ficava meio sub-pixel acima e a esquerda.
+        -- The buffer starts at 1, so the middle of w points is (w + 1) / 2, not w / 2.
         cx = (canvas.w + 1) / 2, cy = (canvas.h + 1) / 2,
-        -- Sub-pixel do CC e' quadrado (3x3 texels), entao nao ha correcao de proporcao.
-        escala = (canvas.w / 2) / math.tan(math.rad(self.fov) / 2),
+        -- A CC sub-pixel is square (3x3 texels), so there is no aspect correction.
+        scale = (canvas.w / 2) / math.tan(math.rad(self.fov) / 2),
     }
 end
-Frame.angles = Frame.begin      -- nome antigo
+Frame.angles = Frame.begin      -- old name
 
--- Mundo para o espaco da camera, SEM a divisao de perspectiva. O corte no plano proximo
--- precisa acontecer aqui, antes de dividir por z.
+-- World to camera space, WITHOUT the perspective division. The near-plane clip must happen here,
+-- before dividing by z.
 function Frame:view(x, y, z, pre)
     local dx, dy, dz = x - pre.camX, y - pre.camY, z - pre.camZ
     local ax = dx * pre.cosY - dz * pre.sinY
     local az = dx * pre.sinY + dz * pre.cosY
     local ay = dy * pre.cosX - az * pre.sinX
     local bz = dy * pre.sinX + az * pre.cosX
-    if pre.temZ then
+    if pre.hasZ then
         ax, ay = ax * pre.cosZ - ay * pre.sinZ, ax * pre.sinZ + ay * pre.cosZ
     end
     return ax, ay, bz
 end
 
--- Mundo para tela. Devolve px, py, profundidade — ou nil quando esta atras da camera.
--- `pre` e' opcional: passe o de `frame:begin()` para nao pagar quatro trigonometricas por ponto.
+-- World to screen. Returns px, py, depth, or nil when it is behind the camera. `pre` is optional:
+-- pass the one from `frame:begin()` to avoid four trig calls per point.
 function Frame:project(x, y, z, pre)
     pre = pre or self:begin()
     local ax, ay, bz = self:view(x, y, z, pre)
     if bz <= three.NEAR then return nil end
-    return pre.cx + ax / bz * pre.escala, pre.cy - ay / bz * pre.escala, bz
+    return pre.cx + ax / bz * pre.scale, pre.cy - ay / bz * pre.scale, bz
 end
 Frame.map3dTo2d = Frame.project
 
-function Frame:clear(cor)
-    self.canvas:clear(cor or colors.black)
+function Frame:clear(color)
+    self.canvas:clear(color or colors.black)
     local zb = self.zbuf
     for i = 1, self.canvas.w * self.canvas.h do zb[i] = 0 end
     return self
 end
 
--- Triangulo com z-buffer, por varredura de linha.
+-- Z-buffered triangle, by scanline.
 --
--- A profundidade interpolada e' 1/z, que e' o que varia linearmente na tela; interpolar z
--- direto entortaria a comparacao nas faces inclinadas. Como 1/z e' afim em x e y, os dois
--- gradientes sao constantes do triangulo inteiro e o laco interno so' soma.
---
--- A versao anterior percorria a caixa envolvente testando as tres coordenadas baricentricas
--- em cada ponto: 21 operacoes por ponto candidato, e a caixa de um triangulo tem cerca do
--- dobro dos pontos que ele cobre. Aqui a varredura ja da o intervalo coberto.
+-- The interpolated depth is 1/z, which varies linearly on screen; interpolating z itself would skew
+-- the comparison on tilted faces. As 1/z is affine in x and y, both gradients are constant over the
+-- triangle and the inner loop only adds.
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 
-local function raster(buf, zb, W, H, x1, y1, w1, x2, y2, w2, x3, y3, w3, cor, cull)
+local function raster(buf, zb, W, H, x1, y1, w1, x2, y2, w2, x3, y3, w3, color, cull)
     local area = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1)
     if area == 0 then return 0 end
     if cull and area > 0 then return 0 end
@@ -135,7 +128,7 @@ local function raster(buf, zb, W, H, x1, y1, w1, x2, y2, w2, x3, y3, w3, cor, cu
     local A = ((w2 - w1) * (y3 - y1) - (w3 - w1) * (y2 - y1)) * inv
     local B = ((w3 - w1) * (x2 - x1) - (w2 - w1) * (x3 - x1)) * inv
 
-    -- Ordena os vertices por y: a em cima, c embaixo.
+    -- Sorts the vertices by y: a on top, c at the bottom.
     local ax, ay, bx, by, cx, cy = x1, y1, x2, y2, x3, y3
     if ay > by then ax, ay, bx, by = bx, by, ax, ay end
     if by > cy then bx, by, cx, cy = cx, cy, bx, by end
@@ -145,12 +138,12 @@ local function raster(buf, zb, W, H, x1, y1, w1, x2, y2, w2, x3, y3, w3, cor, cu
     local ybot = min(H, floor(cy))
     if ytop > ybot then return 0 end
 
-    -- Inclinacao das arestas: a longa (a-c) e as duas curtas (a-b e b-c).
+    -- Edge slopes: the long one (a-c) and the two short ones (a-b and b-c).
     local dAC = (cy ~= ay) and (cx - ax) / (cy - ay) or 0
     local dAB = (by ~= ay) and (bx - ax) / (by - ay) or 0
     local dBC = (cy ~= by) and (cx - bx) / (cy - by) or 0
 
-    local pintou = 0
+    local painted = 0
     for py = ytop, ybot do
         local xl = ax + dAC * (py - ay)
         local xr
@@ -166,26 +159,23 @@ local function raster(buf, zb, W, H, x1, y1, w1, x2, y2, w2, x3, y3, w3, cor, cu
                 local i = base + px
                 if w > zb[i] then
                     zb[i] = w
-                    row[px] = cor
+                    row[px] = color
                 end
                 w = w + A
             end
-            pintou = 1
+            painted = 1
         end
     end
-    return pintou
+    return painted
 end
 
--- ---------------------------------------------------------------- corte no plano proximo
+-- ---------------------------------------------------------------- near-plane clip
+-- Without this a vertex behind the camera made `project` return nil and the WHOLE TRIANGLE was
+-- dropped, so near geometry vanished in pieces when the camera moved.
 --
--- Sem isso, vertice atras da camera fazia `project` devolver nil e o TRIANGULO INTEIRO era
--- jogado fora. Um triangulo com um vertice atras deveria virar dois; virava nada. Enquanto a
--- camera so' orbitava a distancia fixa isso nunca apareceu, mas qualquer camera que ande faz
--- a geometria perto sumir aos pedacos.
---
--- Sutherland-Hodgman contra um plano so' (z = NEAR), no espaco da camera. Saida: 0, 3 ou 4
--- vertices num vetor plano.
-local sx, sy, sz = {}, {}, {}        -- rascunho reaproveitado: nada aqui faz yield
+-- Sutherland-Hodgman against a single plane (z = NEAR), in camera space. Output: 0, 3 or 4 vertices
+-- in a flat array.
+local sx, sy, sz = {}, {}, {}        -- reused scratch: nothing here yields
 
 local function clipNear(out, ax, ay, az, bx, by, bz, cx, cy, cz)
     local near = three.NEAR
@@ -195,15 +185,15 @@ local function clipNear(out, ax, ay, az, bx, by, bz, cx, cy, cz)
     local n, j = 0, 3
     for i = 1, 3 do
         local zp, zc = sz[j], sz[i]
-        local dentroP, dentroC = zp >= near, zc >= near
-        if dentroP ~= dentroC then
+        local insideP, insideC = zp >= near, zc >= near
+        if insideP ~= insideC then
             local t = (near - zp) / (zc - zp)
             out[n + 1] = sx[j] + (sx[i] - sx[j]) * t
             out[n + 2] = sy[j] + (sy[i] - sy[j]) * t
             out[n + 3] = near
             n = n + 3
         end
-        if dentroC then
+        if insideC then
             out[n + 1] = sx[i]
             out[n + 2] = sy[i]
             out[n + 3] = sz[i]
@@ -213,48 +203,42 @@ local function clipNear(out, ax, ay, az, bx, by, bz, cx, cy, cz)
     end
     return n / 3
 end
-three.clipNear = clipNear            -- exposto para o self-check
+three.clipNear = clipNear            -- exposed for the self-check
 
--- objetos: { { model = , x = , y = , z = , rx = , ry = , rz = , scale = } , ... }
--- As transformacoes do objeto sao aplicadas por vertice na hora, sem copiar o modelo.
+-- objects: { { model = , x = , y = , z = , rx = , ry = , rz = , scale = } , ... }. The object
+-- transforms are applied per vertex on the fly, without copying the model.
 --
--- Sobre `cull`: quem decide e' a malha, pela marca `closed`, ou `opts.cull` quando o chamador
--- quer mandar. Medido: tirava 25% do quadro quando o rasterizador era caro, e 13% depois que
--- ele ficou barato — a face descartada ja pagou a transformacao dos tres vertices antes do
--- teste de area, e essa parte nao some.
--- Modo arame: as tres arestas do triangulo, sem preenchimento e SEM z-buffer — a linha
--- passa por cima de tudo. Nao e' descuido: o z-buffer guarda a profundidade do que foi
--- pintado, e no arame quase nada e' pintado, entao esconder aresta exigiria desenhar as faces
--- antes so' para preencher o buffer. Isso e' remocao de linha escondida, outro assunto.
+-- About `cull`: the mesh decides, through its `closed` mark, or `opts.cull` when the caller wants
+-- to. Measured: 13% off the frame.
 --
--- O descarte de face de costas continua valendo, e num modelo fechado ele ja' resolve metade
--- do problema: sem ele o arame vira uma bagunca de arestas do outro lado.
-local function wireTri(canvas, x1, y1, x2, y2, x3, y3, cor, cull)
+-- Wireframe mode: the three edges of the triangle, with no fill and NO z-buffer, so lines go over
+-- everything. Hiding edges would mean drawing the faces first just to fill the buffer. Back-face
+-- culling still applies, and on a closed model it solves half of the problem.
+local function wireTri(canvas, x1, y1, x2, y2, x3, y3, color, cull)
     if cull and (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1) > 0 then return end
-    canvas:line(x1, y1, x2, y2, cor)
-    canvas:line(x2, y2, x3, y3, cor)
-    canvas:line(x3, y3, x1, y1, cor)
+    canvas:line(x1, y1, x2, y2, color)
+    canvas:line(x2, y2, x3, y3, color)
+    canvas:line(x3, y3, x1, y1, color)
 end
 
-function Frame:draw(objetos, opts)
+function Frame:draw(objects, opts)
     opts = opts or {}
     local pre = self:begin()
     local canvas, zb = self.canvas, self.zbuf
     local buf, W, H = canvas.buf, canvas.w, canvas.h
-    canvas.blitCache = nil        -- o rasterizador escreve direto no buffer
-    -- Descarte de face de costas: `opts.cull` manda, senao a propria malha decide pela marca
-    -- `closed`. Com z-buffer isso so' economiza tempo, nao muda o desenho — desde que a malha
-    -- seja de fato fechada, e por isso quem sabe disso e' ela.
+    canvas.blitCache = nil        -- the rasteriser writes straight to the buffer
+    -- Back-face culling: `opts.cull` rules, otherwise the mesh decides through `closed`. With a
+    -- z-buffer it only saves time, as long as the mesh really is closed.
     local cullOpt = opts.cull
     local wire = opts.wire
     local near = three.NEAR
-    local pcx, pcy, pesc = pre.cx, pre.cy, pre.escala
+    local pcx, pcy, pesc = pre.cx, pre.cy, pre.scale
 
-    local poly = {}                  -- ate 4 vertices depois do corte
-    local px, py, pw = {}, {}, {}    -- os mesmos vertices ja projetados
-    local enviados, cortados = 0, 0
+    local poly = {}                  -- up to 4 vertices after the clip
+    local px, py, pw = {}, {}, {}    -- the same vertices, already projected
+    local sent, dropped = 0, 0
 
-    for _, obj in ipairs(objetos) do
+    for _, obj in ipairs(objects) do
         local m = obj.model or obj[1]
         if m then
             local cull = cullOpt
@@ -262,17 +246,17 @@ function Frame:draw(objetos, opts)
             local ox, oy, oz = obj.x or 0, obj.y or 0, obj.z or 0
             local esc = obj.scale or 1
             local rx, ry, rz = obj.rx or 0, obj.ry or 0, obj.rz or 0
-            local temRot = rx ~= 0 or ry ~= 0 or rz ~= 0
+            local hasLabel = rx ~= 0 or ry ~= 0 or rz ~= 0
             local cxr, sxr, cyr, syr, czr, szr = 1, 0, 1, 0, 1, 0
-            if temRot then
+            if hasLabel then
                 cxr, sxr = math.cos(rx), math.sin(rx)
                 cyr, syr = math.cos(ry), math.sin(ry)
                 czr, szr = math.cos(rz), math.sin(rz)
             end
 
-            local function ponto(x, y, z)
+            local function point(x, y, z)
                 x, y, z = x * esc, y * esc, z * esc
-                if temRot then
+                if hasLabel then
                     x, z = x * cyr + z * syr, -x * syr + z * cyr
                     y, z = y * cxr - z * sxr, y * sxr + z * cxr
                     x, y = x * czr - y * szr, x * szr + y * czr
@@ -281,30 +265,30 @@ function Frame:draw(objetos, opts)
             end
 
             for _, t in ipairs(m.tris) do
-                local ax, ay, az = ponto(t[1], t[2], t[3])
-                local bx, by, bz = ponto(t[4], t[5], t[6])
-                local cx, cy, cz = ponto(t[7], t[8], t[9])
-                local cor = t.c or colors.white
+                local ax, ay, az = point(t[1], t[2], t[3])
+                local bx, by, bz = point(t[4], t[5], t[6])
+                local cx, cy, cz = point(t[7], t[8], t[9])
+                local color = t.c or colors.white
 
                 if az >= near and bz >= near and cz >= near then
-                    -- Caminho comum, e por isso ele nao encosta em tabela nenhuma: passar os
-                    -- vertices por um vetor intermediario custou 21 operacoes de tabela por
-                    -- triangulo e DOBROU o tempo da cena de 10 mil triangulos. Medido.
+                    -- The common path, which is why it touches no table: passing the vertices
+                    -- through an intermediate array cost 21 table operations per triangle and
+                    -- DOUBLED the time of a 10 thousand triangle scene. Measured.
                     local ia, ib, ic = 1 / az, 1 / bz, 1 / cz
                     if wire then
                         wireTri(canvas,
                             pcx + ax * ia * pesc, pcy - ay * ia * pesc,
                             pcx + bx * ib * pesc, pcy - by * ib * pesc,
-                            pcx + cx * ic * pesc, pcy - cy * ic * pesc, cor, cull)
+                            pcx + cx * ic * pesc, pcy - cy * ic * pesc, color, cull)
                     else
                         raster(buf, zb, W, H,
                             pcx + ax * ia * pesc, pcy - ay * ia * pesc, ia,
                             pcx + bx * ib * pesc, pcy - by * ib * pesc, ib,
-                            pcx + cx * ic * pesc, pcy - cy * ic * pesc, ic, cor, cull)
+                            pcx + cx * ic * pesc, pcy - cy * ic * pesc, ic, color, cull)
                     end
-                    enviados = enviados + 1
+                    sent = sent + 1
                 else
-                    -- Caminho raro: alguem esta atras da camera. So' aqui o vetor entra.
+                    -- The rare path: something is behind the camera. Only here the array comes in.
                     local nv = clipNear(poly, ax, ay, az, bx, by, bz, cx, cy, cz)
                     if nv >= 3 then
                         for k = 1, nv do
@@ -314,195 +298,191 @@ function Frame:draw(objetos, opts)
                             pw[k] = iz
                         end
                         if wire then
-                            -- Contorno do poligono cortado, e nao as arestas dos dois
-                            -- triangulos: assim a diagonal interna nao aparece.
+                            -- Outline of the clipped polygon, not the edges of the two triangles:
+                            -- that way the inner diagonal does not show.
                             if not (cull and (px[2] - px[1]) * (py[3] - py[1])
                                 - (py[2] - py[1]) * (px[3] - px[1]) > 0) then
                                 for k = 1, nv do
                                     local j = k % nv + 1
-                                    canvas:line(px[k], py[k], px[j], py[j], cor)
+                                    canvas:line(px[k], py[k], px[j], py[j], color)
                                 end
                             end
                         else
                             raster(buf, zb, W, H, px[1], py[1], pw[1], px[2], py[2], pw[2],
-                                px[3], py[3], pw[3], cor, cull)
+                                px[3], py[3], pw[3], color, cull)
                             if nv == 4 then
                                 raster(buf, zb, W, H, px[1], py[1], pw[1], px[3], py[3], pw[3],
-                                    px[4], py[4], pw[4], cor, cull)
+                                    px[4], py[4], pw[4], color, cull)
                             end
                         end
-                        enviados = enviados + 1
-                        cortados = cortados + 1
+                        sent = sent + 1
+                        dropped = dropped + 1
                     end
                 end
             end
         end
     end
-    return enviados, cortados
+    return sent, dropped
 end
 
 function three.demo()
     local pixel = require("lib.pixel")
     local mesh = require("lib.mesh")
 
-    local canvas = pixel.new(20, 8, colors.black)     -- 40 x 24 pontos
+    local canvas = pixel.new(20, 8, colors.black)     -- 40 x 24 points
     local f = three.frame(canvas)
-    local meioX, meioY = (canvas.w + 1) / 2, (canvas.h + 1) / 2
+    local midX, midY = (canvas.w + 1) / 2, (canvas.h + 1) / 2
 
-    -- Ponto bem na frente da camera cai no meio da tela.
+    -- A point right ahead of the camera lands mid-screen.
     f:setCamera(0, 0, -5, 0, 0, 0)
     local px, py = f:map3dTo2d(0, 0, 0)
-    assert(px and math.abs(px - meioX) < 0.01, "o ponto de frente deveria cair no meio em x")
-    assert(math.abs(py - meioY) < 0.01, "o ponto de frente deveria cair no meio em y")
+    assert(px and math.abs(px - midX) < 0.01, "the point ahead should land in the middle in x")
+    assert(math.abs(py - midY) < 0.01, "the point ahead should land in the middle in y")
 
-    -- O que esta atras nao projeta.
-    assert(f:map3dTo2d(0, 0, -10) == nil, "ponto atras da camera nao pode projetar")
+    -- What is behind does not project.
+    assert(f:map3dTo2d(0, 0, -10) == nil, "a point behind the camera must not project")
 
-    -- Mais longe fica mais perto do centro.
-    local perto = select(1, f:map3dTo2d(1, 0, 0))
+    -- Further away means closer to the centre.
+    local near = select(1, f:map3dTo2d(1, 0, 0))
     f:setCamera(0, 0, -50)
-    local longe = select(1, f:map3dTo2d(1, 0, 0))
-    assert(math.abs(longe - meioX) < math.abs(perto - meioX),
-        "perspectiva errada: o objeto distante deveria encolher")
+    local far = select(1, f:map3dTo2d(1, 0, 0))
+    assert(math.abs(far - midX) < math.abs(near - midX),
+        "wrong perspective: a distant object should shrink")
 
-    -- Rolagem: com a camera girada 90 graus no proprio eixo, o que estava a direita sobe.
+    -- Roll: with the camera turned 90 degrees on its own axis, what was on the right goes up.
     f:setCamera(0, 0, -5, 0, 0, 0)
-    local dx = select(1, f:map3dTo2d(1, 0, 0)) - meioX
+    local dx = select(1, f:map3dTo2d(1, 0, 0)) - midX
     f:setCamera(0, 0, -5, 0, 0, math.pi / 2)
     local rx2, ry2 = f:map3dTo2d(1, 0, 0)
-    assert(math.abs(rx2 - meioX) < 0.01, "com rolagem de 90 graus o ponto deveria sair do eixo x")
-    assert(math.abs((meioY - ry2) - dx) < 0.01, "a rolagem nao levou o ponto para cima")
+    assert(math.abs(rx2 - midX) < 0.01, "with a 90 degree roll the point should leave the x axis")
+    assert(math.abs((midY - ry2) - dx) < 0.01, "the roll did not move the point up")
     f:setCamera(0, 0, -5, 0, 0, 0)
 
-    -- ---------------------------------------------------------------- corte
+    -- ---------------------------------------------------------------- clipping
     local out = {}
-    -- Tudo na frente: sai igual, tres vertices.
-    assert(three.clipNear(out, 0, 0, 1, 1, 0, 1, 0, 1, 1) == 3, "triangulo inteiro na frente")
-    -- Tudo atras: nao sai nada.
-    assert(three.clipNear(out, 0, 0, -1, 1, 0, -1, 0, 1, -1) == 0, "triangulo inteiro atras")
-    -- Um vertice na frente: vira um triangulo.
+    -- Everything in front: comes out the same, three vertices.
+    assert(three.clipNear(out, 0, 0, 1, 1, 0, 1, 0, 1, 1) == 3, "triangle fully in front")
+    -- Everything behind: nothing comes out.
+    assert(three.clipNear(out, 0, 0, -1, 1, 0, -1, 0, 1, -1) == 0, "triangle fully behind")
+    -- One vertex in front: becomes one triangle.
     local n1 = three.clipNear(out, 0, 0, 1, 1, 0, -1, 0, 1, -1)
-    assert(n1 == 3, "um vertice na frente deveria dar um triangulo, deu " .. n1)
-    -- Dois na frente: vira quatro vertices, ou seja dois triangulos.
+    assert(n1 == 3, "one vertex in front should give one triangle, got " .. n1)
+    -- Two in front: become four vertices, that is, two triangles.
     local n2 = three.clipNear(out, 0, 0, 1, 1, 0, 1, 0, 1, -1)
-    assert(n2 == 4, "dois vertices na frente deveriam dar quatro pontos, deu " .. n2)
-    -- O vertice cortado fica exatamente no plano.
+    assert(n2 == 4, "two vertices in front should give four points, got " .. n2)
+    -- The clipped vertex lies exactly on the plane.
     for k = 1, n2 do
-        assert(out[k * 3] >= three.NEAR - 1e-9, "sobrou vertice atras do plano depois do corte")
+        assert(out[k * 3] >= three.NEAR - 1e-9, "a vertex stayed behind the plane after clipping")
     end
 
-    -- Na pratica: um triangulo com um vertice atras da camera. Sem corte ele era jogado
-    -- fora inteiro e nao pintava nada. Os dois vertices da frente ficam de lados opostos do
-    -- eixo, para o que sobra cair DENTRO da tela - a primeira versao deste teste usava uma
-    -- parede inclinada cuja parte visivel projetava toda fora do canvas, e falhava por
-    -- geometria ruim, nao por bug no corte.
-    local atravessa = mesh.new()
-    atravessa:add(-2, -1, 3, 2, -1, 3, 0, 1, -1, colors.white)
+    -- In practice: a triangle with one vertex behind the camera. The two front vertices are on
+    -- opposite sides of the axis, so what is left lands INSIDE the screen.
+    local cross = mesh.new()
+    cross:add(-2, -1, 3, 2, -1, 3, 0, 1, -1, colors.white)
     f:setCamera(0, 0, 0, 0, 0, 0)
     f:clear(colors.black)
-    local enviados, cortados = f:draw({ { model = atravessa } })
-    assert(enviados == 1 and cortados == 1, "o triangulo deveria ter sido cortado e desenhado")
-    local pintouCorte = 0
+    local sent, dropped = f:draw({ { model = cross } })
+    assert(sent == 1 and dropped == 1, "the triangle should have been clipped and drawn")
+    local paintedClip = 0
     for y = 1, canvas.h do
         for x = 1, canvas.w do
-            if canvas:get(x, y) ~= colors.black then pintouCorte = pintouCorte + 1 end
+            if canvas:get(x, y) ~= colors.black then paintedClip = paintedClip + 1 end
         end
     end
-    assert(pintouCorte > 100, "triangulo cruzando a camera deveria pintar, pintou " .. pintouCorte)
+    assert(paintedClip > 100, "a triangle crossing the camera should paint, painted " .. paintedClip)
 
-    -- Tudo atras nao pinta nada, e nao conta como cortado.
+    -- Everything behind paints nothing, and does not count as clipped.
     f:clear(colors.black)
-    local atras = mesh.new()
-    atras:add(-2, -1, -3, 2, -1, -3, 0, 1, -3, colors.white)
-    local env2, cort2 = f:draw({ { model = atras } })
-    assert(env2 == 0 and cort2 == 0, "triangulo todo atras nao deveria ir para o rasterizador")
+    local behind = mesh.new()
+    behind:add(-2, -1, -3, 2, -1, -3, 0, 1, -3, colors.white)
+    local env2, cort2 = f:draw({ { model = behind } })
+    assert(env2 == 0 and cort2 == 0, "a triangle fully behind should not reach the rasteriser")
 
-    -- ---------------------------------------------------------------- resto
+    -- ---------------------------------------------------------------- rest
     f:setCamera(0, 0, -4, 0, 0, 0)
     f:clear(colors.black)
-    local cubo = mesh.cube():center()
-    local n = f:draw({ { model = cubo } })
-    assert(n == 12, "deveria ter desenhado os 12 triangulos, desenhou " .. n)
-    local pintou = 0
+    local cube = mesh.cube():center()
+    local n = f:draw({ { model = cube } })
+    assert(n == 12, "should have drawn the 12 triangles, drew " .. n)
+    local painted = 0
     for y = 1, canvas.h do
         for x = 1, canvas.w do
-            if canvas:get(x, y) ~= colors.black then pintou = pintou + 1 end
+            if canvas:get(x, y) ~= colors.black then painted = painted + 1 end
         end
     end
-    assert(pintou > 20, "o cubo mal pintou a tela: " .. pintou .. " pontos")
+    assert(painted > 20, "the cube barely painted the screen: " .. painted .. " points")
 
-    -- z-buffer: o que esta na frente ganha, mesmo desenhado antes.
+    -- z-buffer: what is in front wins, even when drawn first.
     f:clear(colors.black)
-    local perto2 = mesh.cube():center():mapColor(colors.red)
-    local longe2 = mesh.cube():center():scale(3):mapColor(colors.lime)
-    f:draw({ { model = perto2, z = 0 }, { model = longe2, z = 6 } })
-    local meio = canvas:get(math.floor(meioX), math.floor(meioY))
-    assert(meio == colors.red, "o cubo da frente tinha de ganhar do de tras, veio " .. tostring(meio))
+    local near2 = mesh.cube():center():mapColor(colors.red)
+    local far2 = mesh.cube():center():scale(3):mapColor(colors.lime)
+    f:draw({ { model = near2, z = 0 }, { model = far2, z = 6 } })
+    local middle = canvas:get(math.floor(midX), math.floor(midY))
+    assert(middle == colors.red, "the front cube must win over the back one, got " .. tostring(middle))
 
-    -- E o contrario tambem: desenhar o de tras depois nao pode apagar o da frente.
+    -- And the reverse: drawing the back one later must not erase the front one.
     f:clear(colors.black)
-    f:draw({ { model = longe2, z = 6 }, { model = perto2, z = 0 } })
-    meio = canvas:get(math.floor(meioX), math.floor(meioY))
-    assert(meio == colors.red, "a ordem de desenho nao pode mudar o resultado com z-buffer")
+    f:draw({ { model = far2, z = 6 }, { model = near2, z = 0 } })
+    middle = canvas:get(math.floor(midX), math.floor(midY))
+    assert(middle == colors.red, "draw order must not change the result with a z-buffer")
 
-    -- Limpar zera a profundidade, senao o quadro seguinte herdaria o anterior.
+    -- Clearing resets the depth, or the next frame would inherit the previous one.
     f:clear(colors.black)
-    assert(f.zbuf[1] == 0, "o clear tem de zerar o z-buffer")
+    assert(f.zbuf[1] == 0, "clear must reset the z-buffer")
 
-    -- Orbita: a camera fica na distancia pedida E olhando para o alvo. So' conferir a
-    -- distancia nao basta: com o sinal do giro trocado ela fica longe certo e apontada para
-    -- o lado errado, que foi exatamente o bug que a tela preta mostrou.
-    for _, giro in ipairs({ 0, 0.7, 2.5, -1.2 }) do
+    -- Orbit: the camera stays at the requested distance AND looks at the target. Checking only the
+    -- distance is not enough: with the turn's sign swapped it is right in distance and pointed the
+    -- wrong way.
+    for _, spin in ipairs({ 0, 0.7, 2.5, -1.2 }) do
         for _, alt in ipairs({ 0, 0.5, -0.8 }) do
-            f:orbit({ 0, 0, 0 }, 10, giro, alt)
+            f:orbit({ 0, 0, 0 }, 10, spin, alt)
             local d = math.sqrt(f.cam.x ^ 2 + f.cam.y ^ 2 + f.cam.z ^ 2)
-            assert(math.abs(d - 10) < 1e-6, "a orbita deveria manter a distancia, deu " .. d)
+            assert(math.abs(d - 10) < 1e-6, "the orbit should keep the distance, got " .. d)
             local ax, ay, az = f:map3dTo2d(0, 0, 0)
-            assert(ax, "o alvo da orbita tem de estar visivel (giro " .. giro .. ")")
-            assert(math.abs(ax - meioX) < 0.01 and math.abs(ay - meioY) < 0.01,
-                "o alvo da orbita tem de cair no meio da tela, caiu em " .. ax .. "," .. ay)
-            assert(math.abs(az - 10) < 1e-6, "a profundidade do alvo tem de ser a distancia")
+            assert(ax, "the orbit target must be visible (turn " .. spin .. ")")
+            assert(math.abs(ax - midX) < 0.01 and math.abs(ay - midY) < 0.01,
+                "the orbit target must land mid-screen, landed at " .. ax .. "," .. ay)
+            assert(math.abs(az - 10) < 1e-6, "the depth of the target must be the distance")
         end
     end
 
-    -- Alvo fora da origem.
+    -- Target away from the origin.
     f:orbit({ 3, 1, -2 }, 8, 1.1, 0.4)
     local bx, by = f:map3dTo2d(3, 1, -2)
-    assert(bx and math.abs(bx - meioX) < 0.01 and math.abs(by - meioY) < 0.01,
-        "orbita em volta de um alvo deslocado nao centrou")
+    assert(bx and math.abs(bx - midX) < 0.01 and math.abs(by - midY) < 0.01,
+        "orbiting an offset target did not center it")
 
-    -- `begin` reaproveitado da o mesmo resultado que calcular na hora.
+    -- A reused `begin` gives the same result as computing on the spot.
     local pre = f:begin()
     local qx, qy = f:project(3, 1, -2, pre)
-    assert(math.abs(qx - meioX) < 0.01 and math.abs(qy - meioY) < 0.01,
-        "projetar com o `pre` guardado tem de dar o mesmo que sem ele")
+    assert(math.abs(qx - midX) < 0.01 and math.abs(qy - midY) < 0.01,
+        "projecting with a stored `pre` must match projecting without it")
 
-    -- ---------------------------------------------------------------- arame
-    -- O arame desenha a borda e deixa o miolo vazio; o preenchido pinta os dois.
-    local umCubo = mesh.cube():center():mapColor(colors.red)
+    -- ---------------------------------------------------------------- wireframe
+    -- The wireframe draws the edge and leaves the inside empty; the filled one paints both.
+    local oneCube = mesh.cube():center():mapColor(colors.red)
     f:orbit({ 0, 0, 0 }, 2.5, 0.6, 0.4)
     f:clear(colors.black)
-    f:draw({ { model = umCubo } }, { wire = true })
-    local mx, my = math.floor(meioX), math.floor(meioY)
-    assert(canvas:get(mx, my) == colors.black, "o miolo do arame tinha de ficar vazio")
-    local naBorda = 0
+    f:draw({ { model = oneCube } }, { wire = true })
+    local mx, my = math.floor(midX), math.floor(midY)
+    assert(canvas:get(mx, my) == colors.black, "the inside of the wireframe must stay empty")
+    local onEdge = 0
     for y = 1, canvas.h do
-        for x = 1, canvas.w do if canvas:get(x, y) ~= colors.black then naBorda = naBorda + 1 end end
+        for x = 1, canvas.w do if canvas:get(x, y) ~= colors.black then onEdge = onEdge + 1 end end
     end
-    assert(naBorda > 20, "o arame mal desenhou aresta: " .. naBorda .. " pontos")
+    assert(onEdge > 20, "the wireframe barely drew any edge: " .. onEdge .. " points")
 
     f:clear(colors.black)
-    f:draw({ { model = umCubo } })
-    assert(canvas:get(mx, my) == colors.red, "o preenchido tinha de pintar o miolo")
-    local cheio = 0
+    f:draw({ { model = oneCube } })
+    assert(canvas:get(mx, my) == colors.red, "the filled one must paint the inside")
+    local full = 0
     for y = 1, canvas.h do
-        for x = 1, canvas.w do if canvas:get(x, y) ~= colors.black then cheio = cheio + 1 end end
+        for x = 1, canvas.w do if canvas:get(x, y) ~= colors.black then full = full + 1 end end
     end
-    assert(cheio > naBorda, "o preenchido tinha de pintar mais que o arame")
+    assert(full > onEdge, "the filled one must paint more than the wireframe")
 
-    -- Camera dentro do cubo: o poligono cortado no plano proximo tem de virar arame sem
-    -- travar. Sem o corte de linha do pixel.lua isto anda ate' os 7 segundos e mata o
-    -- computador — e' o motivo de o corte ter vindo antes do arame.
+    -- Camera inside the cube: the polygon clipped at the near plane must become a wireframe without
+    -- hanging.
     f:setCamera(0, 0, 0, 0, 0, 0)
     f:clear(colors.black)
     f:draw({ { model = mesh.cube():center():scale(4) } }, { wire = true, cull = false })

@@ -110,7 +110,7 @@ table at all. The array only exists in the rare branch.
 
 **And then the frame ended up faster than before clipping.** The sphere fell from 11.80 to 9.70 ms,
 18%. The gain didn't come from clipping: it came from the restructuring pulling `pcx`, `pcy` and
-`escala` out of the `pre` table into locals, and from `camX/camY/camZ` no longer being three hash
+`scale` out of the `pre` table into locals, and from `camX/camY/camZ` no longer being three hash
 lookups in `self.cam` per vertex.
 
 **Lesson:** in Lua without a JIT, the cost of an abstraction on the hot path is measurable and
@@ -185,8 +185,6 @@ also disappeared.
 Cost per triangle now: `(12.15 − 1.40) / (10,082 − 968) = 1.18 µs`, or **~847k triangles per
 second**, against 1.69 µs and 590k at baseline.
 
-The cube frame in the demo measures **0 ms** — below `os.epoch`'s millisecond resolution.
-
 ---
 
 ## Wave 2, hypotheses 1 and 4 — culling and a kept frame
@@ -201,7 +199,7 @@ Measured on the sphere: **6.00 without, 4.70 with** — 22%. Before the other op
 25%; as the rasteriser got cheaper, the slice culling saves shrank, because the three vertices are
 still transformed before the test.
 
-**4. Keeping canvas and frame between draws** (`calc.lua` and the demos). Measured: **1.70 creating,
+**4. Keeping canvas and frame between draws** (`calc.lua`). Measured: **1.70 creating,
 1.55 reusing**. That's 0.15 ms, against 0.47 at baseline — the gain itself shrank because everything
 around it got cheaper. Worth it because it costs eight lines.
 
@@ -227,118 +225,20 @@ still passes in both draw orders.
 
 ---
 
-## Wave 3 — lighting
+## Lighting: what to paint with
 
-`os/lib/shade.lua`: per-face Lambert, with the normal precomputed into the model (`tri[11..13]`,
-once per mesh and not per frame), and the result landing on a step of a ramp.
+**Directional light makes voxels worse.** A voxel's faces are all axis-aligned, so there are only six
+normals; a four-step grey ramp throws the terraces into very different tones and a sphere becomes
+hard banding. The `top / side / bottom` that `mesh.voxels` paints is **orientation, not direction**:
+the four sides stay in the same tone and the terraces don't jump. Tried, measured by screenshot and
+reverted.
 
-Per face and not per vertex, deliberately: with 16 colours there is no gradient, and interpolating
-tone between vertices would only increase the number of cells holding three colours. A sub-pixel
-cell accepts two — the result would be worse, not better.
-
-### The darkest step was the background
-
-The grey ramp starts at **black**, and the 3D canvas background is black. With ambient 0.2, faces
-turned away landed on the first step and **vanished into the background**: the demo cube became a
-flattened lozenge, because only the top survived. It took a screenshot to notice.
-
-Fix: ambient 0.3 never reaches the first step of a four-step ramp, and that became a test.
-`applyTinted` now measures levels **after** removing the ambient, so the darkest possible face lands
-on grey and never on black.
-
-### The palette experiment: **confirmed**
-
-The ramp the Win95 palette offers is 0, 128, 192, 255 — the first jump is double the other two. In
-practice, with rounding to steps, two adjacent cube faces landed on the same tone and the cube
-looked flat.
-
-The `palette.render3d` map **fills the gaps instead of replacing**: brown, purple, magenta and pink
-— four colours the theme doesn't use — become 48, 90, 160 and 224. The ramp becomes
-**0, 48, 90, 128, 160, 192, 224, 255**, eight steps, largest jump 48 instead of 128.
-
-Black, grey, light grey and white stay where they were, so **the taskbar, the button bevels and the
-title bar don't change colour** — confirmed by screenshot, with the taskbar and the desktop teal
-intact next to the cube.
-
-The palette is applied to the **root** terminal, never to a window: a CC window keeps its palette to
-itself. It works because the compositor never re-pushes the palette — it only calls `blit`. And it
-is restored on exit, both via Q and via the window's X (`terminate` restores too). Verified with a
-screenshot of the desktop after exiting: icons normal.
-
-### What did NOT work: directional light on voxels
-
-I applied the same lighting to the calculator's block preview and it got **worse**. A voxel's faces
-are all axis-aligned, so there are only six normals; a four-step ramp throws the terraces into very
-different tones and the sphere becomes hard banding.
-
-The `top / side / bottom` that `mesh.voxels` already painted is **orientation, not direction**: the
-four sides stay in the same tone, so there's no asymmetry between left and right and the terrace
-doesn't jump. For a stepped shape, that beats Lambert.
-
-Reverted in the calculator, kept in the cube and terrain demos, where it helps.
+**The darkest step must not be the background.** The 3D canvas is black, so a face painted black
+disappears into it and the shape looks cut. Keep the darkest face on grey.
 
 ---
 
-## Wave 4 — Blender models
-
-No speed hypothesis in this wave: the bottleneck here is **disk**, not frame time.
-
-### File format: 105 KB → 33 KB
-
-Suzanne exported from 5.2 has **507 vertices and 968 triangles**. Writing each triangle with its
-nine numbers repeats each vertex about six times:
-
-| Format | Size | Suzanne |
-|---|---:|---|
-| triangles with nine numbers | 105 KB | the first one I wrote |
-| indexed (`v` + `t`) | 33 KB | 3.2× smaller |
-
-Not a detail: a CC:T computer has **1 MB of disk in total** and the whole OS takes ~610 KB. In the
-old format, one model ate 10% of the machine's disk.
-
-Unfolding happens once, in `mesh.load`, and never shows up in a frame measurement: the cost is at
-load time and the rasteriser still receives flat triangles, the way it wants them.
-
-### Drawing: 3 ms for 968 triangles
-
-Consistent with the wave 0 sweep (the 828-triangle circle was 1.00 ms; Suzanne has more screen
-coverage per triangle). Comfortably inside a 50 ms tick.
-
-### What did NOT work: `applyTinted` alone on a coloured model
-
-The test house has four materials and came out **monochrome**. `applyTinted` sent every face out of
-direct light to light grey and grey, so red, brown and grey became the same thing as soon as they
-left the brightest step.
-
-The way out was `shade.darker`: the darker relative of each colour **within the 16** (red → brown,
-lime → green, pink → magenta, light blue → cyan). The floor is still grey and never black — a colour
-already too dark for the background (blue, purple, brown) lands on grey even though grey is
-lighter, because vanishing into the background is worse than getting lighter.
-
-### What did NOT work: a fixed light in a model viewer
-
-I twice tried letting the light rotate on its own while the model spins. Both times the house came
-out **entirely grey** in the screenshot — the second because the angle's sign put the light exactly
-behind the model. In a viewer, what rotates is the model: the light has to come from the **same
-formula as the camera** (`-sin`, `-cos`) plus a shoulder.
-
-Along with it, the light's vertical component had to drop from 0.8 to 0.5. The vector is normalised,
-so a light too far overhead leaves nothing for the sides, and the two visible walls (90° apart, 45°
-to the light) both landed on **0.55** — exactly on `applyTinted`'s cut.
-
-### A false positive in the normal check
-
-The converter checks each face's winding against the file's `vn`. On Suzanne it flagged two inverted
-faces; on inspection they are two slivers of **area 0.0006** whose cross product sits 4° from the
-declared normal — rounding noise, not an exporter error.
-
-Fixed with a threshold: only invert when the disagreement exceeds about 6°. Without it the "faces
-corrected" warning becomes noise and loses its use, which is pointing at a strange exporter. The
-house, which has one deliberately inverted wall, still reports its two faces.
-
----
-
-## Wave 5 — wireframe and monitors
+## Wave 3 — wireframe and monitors
 
 ### Line clipping, measured by what it avoids
 
@@ -368,10 +268,12 @@ Wireframe is for seeing a small mesh's topology, not for gaining speed.
 | 50×17 window | 100×48 | 3 ms |
 | 102×38 monitor at scale 0.5 | 204×114 | 7 ms |
 
+(Suzanne is the Blender test model, 968 triangles.)
+
 4.8× the area for 2.3× the time — the per-point cost **falls**, because the fixed per-triangle cost
 (transform three vertices, project, test area) is the same in both. Even so, 7 ms out of a 50 ms
-frame is expensive for a demo that also draws in a window: `modelo.lua` draws to the monitor every
-fourth frame.
+frame is expensive for a program that also draws in a window: draw to the monitor every fourth frame
+or so.
 
 ### Framing: `normalizeScale` is not what it looks like
 
@@ -379,10 +281,10 @@ It puts the **largest dimension** at 1. That does not mean the model fits: a cub
 occupies the diagonal, 1.73. And `three`'s scale derives from `w/2` on **both** axes (CC's sub-pixel
 is square), so in a window wider than tall it's the height that squeezes.
 
-At a fixed distance of 1.7 the wireframe house came out with all four corners off-screen. The right
+At a fixed distance of 1.7 a wireframe house came out with all four corners off-screen. The right
 calculation uses the model's bounding sphere against the **smaller** half of the canvas:
 
-    dist = radius * begin().escala / (min(w, h) / 2) * 1.08
+    dist = radius * begin().scale / (min(w, h) / 2) * 1.08
 
 A sphere and not a box: a box would frame more tightly, but it would change with every angle, and
 framing that breathes is worse than framing that's loose.
@@ -403,7 +305,7 @@ whole loop into two versions, and it isn't worth it: 60 lines of the engine's mo
 gain 4.5% in a scene nobody draws. Passing the decision through a function would be worse — wave 2
 already showed that a call per triangle costs more than a branch per triangle.
 
-**Warning for anyone diffing `bench-ultimo.txt`:** today's measurements sit ~30% above wave 2's **on
+**Warning for anyone diffing `bench-latest.txt`:** today's measurements sit ~30% above wave 2's **on
 the same code**. I ran the pre-wireframe `three.lua` to check: the 10k grid gave 15.25 ms today
 against 11.70 ms recorded in wave 2. What also rose was code nobody touched — `one kernel step`
 (0.23 → 0.28) and `icon built from scratch` (0.25 → 0.35) — so it's the machine, not the code.
@@ -416,7 +318,7 @@ session, yes.
 
 ## In-game reality check
 
-Measured on the server with real scanner data: **5,204 triangles cost 247 ms per frame** on a
+Measured on the server with a voxel scene built from real blocks: **5,204 triangles cost 247 ms per frame** on a
 160×108-point canvas. That's **~21k triangles/second**.
 
 This notebook says ~877k/s. The gap is **40×**, and it is not a bug — the bench runs as a native
@@ -426,10 +328,10 @@ else.
 **Do not use the numbers above to decide what fits in an in-game app.** Use them to compare two
 versions of the same code.
 
-What that measurement changed in the product:
+What follows from it:
 
-- the 3D chunk scene's ceiling dropped from 3,000 to 800 blocks (~5k triangles, ~240 ms);
-- auto-rotation now paces itself by the **cost of the last frame** — it waits three times what that
+- about 800 voxel blocks (~5k triangles, ~240 ms) is the ceiling for a scene that still moves;
+- auto-rotation should pace itself by the **cost of the last frame** — wait three times what that
   frame took, between 0.3 s and 3 s. A light scene spins smoothly; a heavy one spins slowly instead
   of eating the computer. Spinning faster than you can draw only queues work.
 
@@ -469,7 +371,7 @@ Two observations that reinforce the decision:
   306×171 — there is no pixel surface there. A drawing path that only works in the emulator's
   graphics mode wouldn't even survive `craftos.js test`.
 
-The legitimate path to more area inside the game is a **monitor**, and wave 5 already did that: a
+The legitimate path to more area inside the game is a **monitor**, and wave 3 already did that: a
 102×38 monitor at scale 0.5 gives 204×114 points, 3.5× the computer's screen, with the same 16
 colours.
 

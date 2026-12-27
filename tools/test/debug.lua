@@ -1,6 +1,6 @@
--- Bancada de testes: abre um app no emulador e despeja a tela em /dbg.txt.
--- Rode por `node tools/debug.js <app> [x,y ...]` (nunca direto pelo emu.js: a saida
--- se perde quando o processo chama process.exit num pipe).
+-- Test bench: opens an app in the emulator and dumps the screen to /dbg.txt. Run it through `node
+-- tools/debug.js <app> [x,y ...]` (never straight from emu.js: output is lost when the process
+-- calls process.exit on a pipe).
 package.path = "/os/?.lua;/os/?/init.lua;" .. package.path
 local args = { ... }
 local target = (args[1] and #args[1] > 0) and args[1] or "/os/apps/settings.lua"
@@ -8,21 +8,9 @@ local target = (args[1] and #args[1] > 0) and args[1] or "/os/apps/settings.lua"
 local out = fs.open("/dbg.txt", "w")
 local function say(s) out.write(tostring(s) .. "\n") end
 
--- Argumento "fake": instala um reator do Powah de mentira, para conferir o painel
--- com dados variando sem precisar do jogo.
--- Argumento "frota": instala um cluster de mentira, pelo mesmo motivo.
-local fake, frota, geo = false, false, nil
-for i = 2, #args do
-    if args[i] == "fake" then
-        fake = true
-        dofile("/test/fake-reactor.lua").instalar()
-    elseif args[i] == "frota" then
-        frota = true
-    elseif args[i] == "geo" then
-        geo = dofile("/test/fake-geo.lua")
-        geo.instalar()
-    end
-end
+-- "fleet" argument: installs a fake cluster, to check the panel without the game.
+local fleet = false
+for i = 2, #args do if args[i] == "fleet" then fleet = true end end
 
 local ok, err = pcall(function()
     settings.define("mosaic.clock", { type = "string", default = "real" })
@@ -33,53 +21,49 @@ local ok, err = pcall(function()
     proc.parentShell = shell
     wm.init(term.current())
     proc.init()
-    -- Depois do proc.init(): a frota falsa mora em `proc.api`, que e' o `mosaic` que o app
-    -- enxerga, e init() monta essa tabela.
-    if frota then dofile("/test/fake-cluster.lua").instalar(proc.api) end
-    -- A turtle falsa depois do proc.init(), pelo mesmo motivo da frota: ela mora em proc.api.
-    if geo then geo.comTurtle(proc.api) end
+    -- After proc.init(): the fake fleet lives in `proc.api`, the `mosaic` the app sees, and init()
+    -- builds that table.
+    if fleet then dofile("/test/fake-cluster.lua").install(proc.api) end
     local p = proc.launch(target, {}, {
         title = "DBG", x = 1, y = 1, w = wm.W, h = wm.H - 2, holdOnError = true })
     os.queueEvent("timer", -1)
     for _ = 1, 3 do proc.step() end
-    -- Com o reator falso, deixa varias amostras acumularem para o grafico ter serie.
-    if fake then for _ = 1, 400 do proc.step() end end
     say("=== " .. target .. " (dead=" .. tostring(p.dead) .. ") ===")
     say(wm.screenshotText())
 
-    -- Cliques na tela: "12,18" e um clique, "12,18d" e um clique DUPLO.
+    -- Screen clicks: "12,18" is one click, "12,18d" is a DOUBLE click.
     --
-    -- O duplo enfileira os quatro eventos antes de rodar o kernel de proposito. O relogio
-    -- do emulador so anda quando um timer dispara, entao dois cliques separados por
-    -- proc.step() ficam a um segundo um do outro e nunca passariam pela janela de 0,5 s
-    -- do iconview. Enfileirados juntos, a fila nao esvazia e o relogio fica parado --
-    -- que e o que acontece de verdade quando alguem clica rapido.
+    -- The double one queues its four events before running the kernel on purpose. The emulator
+    -- clock only moves when a timer fires, so two clicks split by proc.step() end up a second apart
+    -- and would never fit iconview's 0.5 s window. Queued together, the clock stands still, like a
+    -- fast click in real life.
     for i = 2, #args do
         local x, y, suf = args[i]:match("^(%d+),(%d+)([dr]?)$")
         if x then
-            local btn = suf == "r" and 2 or 1     -- "r" = clique direito (menu de contexto)
+            local btn = suf == "r" and 2 or 1     -- "r" = right click (context menu)
             for _ = 1, (suf == "d" and 2 or 1) do
                 os.queueEvent("mouse_click", btn, tonumber(x), tonumber(y))
                 os.queueEvent("mouse_up", btn, tonumber(x), tonumber(y))
             end
             for _ = 1, 6 do proc.step() end
-            say("=== apos clicar em " .. args[i] .. " ===")
+            say("=== after clicking " .. args[i] .. " ===")
             say(wm.screenshotText())
         end
     end
 
     for _ = 1, 20 do os.queueEvent("mouse_scroll", 1, 10, 10) proc.step() end
-    say("=== apos rolar ate o fim ===")
+    say("=== after scrolling to the end ===")
     say(wm.screenshotText())
 
-    -- Quem esta rodando no fim: revela janela que abriu (ou morreu) sem aparecer na foto.
-    local vivos = {}
+    -- What is running at the end: reveals a window that opened (or died) without showing in the
+    -- shot.
+    local alive = {}
     for _, q in ipairs(proc.list()) do
-        vivos[#vivos + 1] = string.format("#%d %s%s%s", q.id, tostring(q.title),
-            q.dead and " MORTO" or "", q.hidden and " (oculto)" or "")
+        alive[#alive + 1] = string.format("#%d %s%s%s", q.id, tostring(q.title),
+            q.dead and " DEAD" or "", q.hidden and " (hidden)" or "")
     end
-    say("=== processos: " .. table.concat(vivos, " | ") .. " ===")
+    say("=== processes: " .. table.concat(alive, " | ") .. " ===")
 end)
-if not ok then say("PCALL ERRO: " .. tostring(err)) end
+if not ok then say("PCALL ERROR: " .. tostring(err)) end
 out.close()
 os.shutdown(0)

@@ -1,6 +1,6 @@
 # Testing
 
-There are five harnesses. Each catches a different class of error, and — more usefully — each has a
+There are six harnesses. Each catches a different class of error, and — more usefully — each has a
 blind spot the next one covers. Running only one of them is how bugs get through.
 
 ```bash
@@ -8,23 +8,23 @@ node tools/lint.js            # syntax + APIs too new for the target
 node tools/test.js            # kernel self-check, built-in JS emulator
 node tools/layout.js          # every app at three screen sizes, in the same emulator
 node tools/craftos.js test    # both suites, on a real CC ROM
-node tools/test-gateway.js    # the relay's outward-facing code, no network
+node tools/test-music.js      # the relay's music code, no network
 node tools/test-relay.js      # the relay end to end, with a fake computer
 ```
 
 Current expected output:
 
 ```
-lint         74 files, 0 problems
-test.js      Kernel self-check: 505 ok, 0 failures
+lint         60 files, 0 problem(s)
+test.js      Kernel self-check: 494 ok, 0 failures
 layout       0 problems at each of the three sizes
-craftos      Kernel self-check: 508 ok, 0 failures
-             Regression self-check: 47 ok, 0 failures
-gateway      71 ok, 0 failures
+craftos      Kernel self-check: 497 ok, 0 failures
+             Regression self-check: 38 ok, 0 failures
+music        20 ok, 0 failures
 relay        21 ok, 0 failures
 ```
 
-The emulator reports 505 and the real ROM 508. That difference is not a bug: three checks only run
+The emulator reports 494 and the real ROM 497. That difference is not a bug: three checks only run
 where `cc.audio.dfpwm` exists, and the JS emulator's ROM doesn't have it. **A suite that quietly
 skips a check with a fake pass is worse than one that skips it visibly.**
 
@@ -66,7 +66,7 @@ Two properties worth knowing when writing tests against it:
 Opens every app in the registry at 51×19, 80×30 and 26×20 — default size, maximised and shrunk to
 26×10 — and reports widgets outside the window, controls on top of each other, and labels whose text
 is longer than their box (from 35 columns up; below that the `..` added by `ui.pad` is accepted).
-Exits 1 if it finds anything. `node tools/layout.js fotos` also writes every screen as text to
+Exits 1 if it finds anything. `node tools/layout.js shots` also writes every screen as text to
 `tools/shots/layout-<size>.txt`.
 
 Blind spot: apps are opened with no peripherals and no relay, so text that only appears with real
@@ -86,21 +86,18 @@ transactional update that swaps OS files with rollback.
 silently. That's an emulator limitation, not a product one, so the suite lives where it works
 instead of the good code being bent to fit the harness.
 
-This suite once spent a while **orphaned** — present in the repo with 26 checks and no command that ran
+This suite once spent a while **orphaned** — present in the repo with no command that ran
 it, covering the most dangerous part of the system. A suite nobody runs is a suite that doesn't
 exist.
 
 Blind spots: no peripherals (headless refuses to create monitors), a newer ROM than the target, and
 a faster machine than the game.
 
-### `tools/test-gateway.js` — the relay's brain, offline
+### `tools/test-music.js` — the relay's music code, offline
 
-Covers `relay/webdoc.js` (HTML → blocks), `relay/gateway.js` (the address filter) and
-`relay/musica.js` (audio chunking). It runs **without network and without the relay running** — text
-in, blocks out.
-
-It covers the things that break quietly: accents turning to garbage on the CC terminal, a link
-losing its number, a page whose `<main>` is empty, and an audio chunk one byte off.
+Covers the parts of `relay/music.js` that break quietly: picking the right song from the search
+results, turning a video title into a search, skipping 30-second previews, and an audio chunk one
+byte off. It runs **without network and without the relay running**.
 
 ### `tools/test-relay.js` — the protocol, end to end
 
@@ -116,9 +113,7 @@ relevant globals for the whole process:
 | file | fakes |
 |---|---|
 | `fake-periph.lua` | speaker, monitor, `http`, and a `peripheral` whose `find` returns varargs like the real one |
-| `fake-reactor.lua` | a Powah reactor, with values measured on the actual server |
 | `fake-cluster.lua` | a fleet: several groups, a turtle with and without fuel, a node that's offline |
-| `fake-geo.lua` | a Geo Scanner, with the block names — including modded ones — that came from the server |
 
 They exist so screenshots and tests show something real. A photo of an empty screen proves nothing,
 and neither does a test that only asserts "it didn't crash".
@@ -130,9 +125,8 @@ node tools/craftos.js shot calc            # opens an app through the registry a
 node tools/craftos.js shot cluster --size 80x30
 ```
 
-Scenarios click and type before the picture is taken. Two apps (`cluster`, `geo`) need `--size
-80x30`: below 64 columns they fall back to a short layout and the version and fuel columns
-disappear.
+Scenarios click and type before the picture is taken. `cluster` needs `--size 80x30`:
+below 64 columns it falls back to a short layout and the version and fuel columns disappear.
 
 ## Rules that came from being burned
 

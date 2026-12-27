@@ -1,10 +1,10 @@
 'use strict';
-// A paleta do Mosaic (os/kernel/palette.lua) vista do lado do Node, e o casamento de uma cor
-// RGB qualquer com um dos 16 slots do CC.
+// The Mosaic palette (os/kernel/palette.lua) seen from Node, and the match of any RGB colour to one
+// of the 16 CC slots.
 //
-// Nao e a paleta de fabrica do CC: sete slots diferem (branco, cinza claro, cinza, preto,
-// azul, azul claro e ciano viram os tons do Windows 95). Converter contra a paleta errada
-// da cor visivelmente trocada — um cinza de botao viraria azulado.
+// It is not the stock CC palette: seven slots differ (white, light gray, gray, black, blue, light
+// blue and cyan become the Windows 95 tones). Converting against the wrong palette gives visibly
+// wrong colours.
 
 const PALETTE = {
   '0': [0xff, 0xff, 0xff], '1': [0xf2, 0xb2, 0x33], '2': [0xe5, 0x7f, 0xd8], '3': [0x10, 0x84, 0xd0],
@@ -30,7 +30,7 @@ function nearest(r, g, b) {
   let best = 'f', bestD = Infinity;
   for (const hex of Object.keys(PALETTE)) {
     const p = PALETTE[hex];
-    // Verde pesa mais: e onde o olho enxerga melhor.
+    // Green weighs more: that is where the eye sees best.
     const d = 2 * (r - p[0]) ** 2 + 4 * (g - p[1]) ** 2 + 3 * (b - p[2]) ** 2;
     if (d < bestD) { bestD = d; best = hex; }
   }

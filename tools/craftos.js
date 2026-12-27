@@ -1,23 +1,22 @@
 #!/usr/bin/env node
-// Roda o Mosaic OS dentro do CraftOS-PC (implementacao real do CC:Tweaked), sem abrir janela.
+// Runs Mosaic OS inside CraftOS-PC (a real CC:Tweaked implementation), without opening a window.
 //
-//   node tools/craftos.js test          self-check do kernel na ROM de verdade
-//   node tools/craftos.js boot [segs]   liga o OS de verdade e mostra a tela final
-//   node tools/craftos.js exec "<lua>"  roda um trecho de Lua e mostra a tela
-//   node tools/craftos.js run <arquivo> roda um .lua do host dentro do computador
-//   node tools/craftos.js bench        mede o custo do compositor, dos icones e do kernel
+//   node tools/craftos.js test          kernel self-check on the real ROM
+//   node tools/craftos.js boot [secs]   boots the real OS and shows the final screen
+//   node tools/craftos.js exec "<lua>"  runs a Lua snippet and shows the screen
+//   node tools/craftos.js run <file>    runs a .lua from the host inside the computer
+//   node tools/craftos.js bench         measures the compositor, icons and kernel
 //
-// Qualquer comando aceita --size LxA (padrao 51x19, o do computador avancado). O alvo do
-// projeto e 80x30, que exige mexer no computercraft-server.toml do servidor; 51x19 continua
-// tendo de funcionar, porque nem todo servidor vai mudar.
-// ATENCAO: so o modo grafico (shot) respeita o tamanho. O headless do CraftOS-PC ignora
-// defaultWidth e computerWidth e sempre roda 51x19, entao test e bench medem nesse tamanho.
+// Every command accepts --size WxH (default 51x19, the advanced computer). The target is 80x30,
+// which needs a change in the server's computercraft-server.toml; 51x19 must keep working. NOTE:
+// only graphics mode (shot) honours the size. Headless CraftOS-PC ignores defaultWidth and
+// computerWidth and always runs 51x19, so test and bench measure at that size.
 //
-// Diferenca para tools/test.js (emulador proprio em JS): aqui rodam a ROM, o shell,
-// o edit/paint e a API window originais. Em troca, o CraftOS-PC 2.8+ traz uma ROM mais
-// nova que a do alvo (Minecraft 1.16.5 / CC:T ~1.101), entao ele NAO acusa uso de API
-// nova demais nem sintaxe de Lua 5.2 — quem cuida disso e o tools/lint.js.
-// Para testar na ROM exata do jogo, use --rom com a pasta lua/ extraida do jar do mod.
+// Difference from tools/test.js (our own emulator in JS): here the original ROM, shell, edit/paint
+// and window API run. In exchange, CraftOS-PC 2.8+ ships a newer ROM than the target (Minecraft
+// 1.16.5 / CC:T ~1.101), so it does NOT catch APIs that are too new nor Lua 5.2 syntax;
+// tools/lint.js does. To test on the exact in-game ROM, use --rom with the lua/ folder extracted
+// from the mod jar.
 'use strict';
 const { spawnSync } = require('child_process');
 const fs = require('fs');
@@ -36,8 +35,8 @@ const CANDIDATES = [
 
 function findCraftos() {
   for (const c of CANDIDATES) if (c && fs.existsSync(c)) return c;
-  console.error('CraftOS-PC nao encontrado. Instale de https://www.craftos-pc.cc/ ou aponte a');
-  console.error('variavel CRAFTOS para o executavel (CraftOS-PC_console.exe no Windows).');
+  console.error('CraftOS-PC not found. Install it from https://www.craftos-pc.cc/ or point the');
+  console.error('CRAFTOS variable at the executable (CraftOS-PC_console.exe on Windows).');
   process.exit(2);
 }
 
@@ -45,19 +44,18 @@ const EXE = findCraftos();
 const DATA = path.join(os.tmpdir(), 'mosaic-craftos');
 const COMPUTER = path.join(DATA, 'computer', '0');
 
-// Limpa o computador a cada execucao para o teste comecar sempre do zero.
+// Wipes the computer on every run so the test always starts from zero.
 function resetComputer() {
   fs.rmSync(COMPUTER, { recursive: true, force: true });
   fs.mkdirSync(COMPUTER, { recursive: true });
-  // /os vem montado da propria pasta do repositorio, entao o que o OS grava em /os/var
-  // (seeded.json, logs) cai no repo e NAO morre com o computador. Sem limpar aqui, a
-  // execucao seguinte comeca com estado velho — foi assim que a area de trabalho apareceu
-  // vazia: o seeded.json dizia "ja semeei" e o /home tinha acabado de ser apagado.
+  // /os is mounted from the repository folder itself, so whatever the OS writes to /os/var
+  // (seeded.json, logs) lands in the repo and does NOT die with the computer. Without this clean-up
+  // the next run starts on stale state: that is how the desktop once came up empty.
   fs.rmSync(path.join(ROOT, 'os', 'var'), { recursive: true, force: true });
   writeSize();
 }
 
-// A saida headless e um despejo do terminal a cada mudanca de tela: o final e o estado final.
+// Headless output is a terminal dump on every screen change: its tail is the final state.
 function lastScreen(raw, lines) {
   const clean = raw.replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, ''));
   while (clean.length && clean[clean.length - 1] === '') clean.pop();
@@ -73,17 +71,16 @@ function run(args, timeoutMs) {
 }
 
 const mounts = (rw) => [
-  // Os apoios de teste (perifericos falsos) vivem em tools/test e sao carregados por
-  // caminho de dentro do CC. O emulador proprio ja monta isso como /test; sem o mesmo
-  // aqui, o run.lua daria "File not found" so' no CraftOS.
+  // The test helpers (fake peripherals) live in tools/test and are loaded by path from inside CC.
+  // Our own emulator already mounts that as /test; without the same here, run.lua would get "File
+  // not found" only on CraftOS.
   '--mount-ro', `/test=${path.join(ROOT, 'tools', 'test')}`,
   rw ? '--mount-rw' : '--mount-ro', `/os=${path.join(ROOT, 'os')}`,
 ];
 
 const cmd = process.argv[2] || 'test';
-// Argumentos posicionais, pulando as opcoes e o valor delas. Sem isso o valor de
-// --size virava o nome do arquivo de saida do `shot`, e o print saia num arquivo
-// chamado "80x30".
+// Positional arguments, skipping options and their values. Without this the value of --size became
+// the `shot` output file name.
 const positional = [];
 for (let i = 3; i < process.argv.length; i++) {
   if (process.argv[i] === '--size' || process.argv[i] === '--rom') { i++; continue; }
@@ -92,160 +89,159 @@ for (let i = 3; i < process.argv.length; i++) {
 }
 const arg = positional[0] || null;
 
-// Tamanho do terminal: o CraftOS-PC le de config/global.json na pasta de dados.
+// Terminal size: CraftOS-PC reads it from config/global.json in its data folder.
 const sizeArg = process.argv.indexOf('--size');
 const SIZE = sizeArg > 0 && process.argv[sizeArg + 1]
   ? process.argv[sizeArg + 1].toLowerCase().split('x').map(Number)
   : [51, 19];
-// `extra` entra no global.json junto com o tamanho. Serve para o modo `live` liberar o
-// endereco local: o CraftOS-PC tambem bloqueia IP local por padrao (http_blacklist), como o
-// CC:T do jogo faz com a regra $private.
+// `extra` goes into global.json along with the size. The `live` mode uses it to allow the local
+// address: CraftOS-PC also blocks local IPs by default (http_blacklist), like the in-game CC:T does
+// with its $private rule.
 function writeSize(extra) {
   const dir = path.join(DATA, 'config');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'global.json'),
     JSON.stringify({ defaultWidth: SIZE[0], defaultHeight: SIZE[1], ...(extra || {}) }, null, 2));
-  // Tamanho por computador. Nem isso vale no headless, mas o modo grafico obedece.
+  // Size per computer. Not even this works headless, but graphics mode obeys it.
   fs.writeFileSync(path.join(dir, '0.json'),
     JSON.stringify({ computerWidth: SIZE[0], computerHeight: SIZE[1], isColor: true }, null, 2));
 }
 
 // ---------------------------------------------------------------- live
-// Um Mosaic de verdade para MEXER, nao para fotografar: janela grafica, alto-falante que sai
-// som, monitores, e o relay ligado. E' o mais perto do jogo que da para chegar sem o jogo.
+// A real Mosaic to PLAY WITH, not to photograph: graphics window, a speaker that makes sound,
+// monitors, and the relay on. The closest to the game without the game.
 //
 //   node tools/craftos.js live [--size 80x30]
 //
-// Tres coisas precisam ser arrumadas para a musica tocar aqui, e as tres sao o mesmo
-// problema que aparece no Minecraft:
-//   1. o CraftOS-PC bloqueia IP local por padrao (http_blacklist), como o $private do CC:T;
-//   2. o computador precisa de um alto-falante ao lado (periphemu);
-//   3. o OS precisa do endereco do relay nas configuracoes.
+// Three things must be set up for music to play here, the same three as in Minecraft:
+//   1. CraftOS-PC blocks local IPs by default (http_blacklist), like CC:T's $private;
+//   2. the computer needs a speaker attached (periphemu);
+//   3. the OS needs the relay address in its settings.
 if (cmd === 'live') {
   const { spawn } = require('child_process');
-  const PORTA = parseInt(process.env.PORT || '8765', 10);
+  const PORT = parseInt(process.env.PORT || '8765', 10);
   const relayDir = path.join(ROOT, 'relay');
   const tokenFile = path.join(relayDir, '.token');
 
-  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const ping = async () => {
     try {
-      const r = await fetch(`http://127.0.0.1:${PORTA}/api/ping`);
+      const r = await fetch(`http://127.0.0.1:${PORT}/api/ping`);
       return r.ok;
     } catch (_) { return false; }
   };
 
   (async () => {
-    // Aproveita um relay ja rodando; so' sobe um se nao houver. Subir um segundo daria
-    // "porta em uso" e o erro nao explicaria nada.
-    let meuRelay = null;
+    // Uses a relay that is already running and starts one only if there is none. A second one would
+    // give "port in use", an error that explains nothing.
+    let myRelay = null;
     if (await ping()) {
-      console.log(`relay: ja estava rodando na porta ${PORTA}`);
+      console.log(`relay: already running on port ${PORT}`);
     } else {
       if (!fs.existsSync(path.join(relayDir, 'node_modules'))) {
-        console.error('Falta `cd relay && npm install`.');
+        console.error('Run `cd relay && npm install` first.');
         process.exit(2);
       }
-      meuRelay = spawn(process.execPath, ['relay.js'], {
-        cwd: relayDir, env: { ...process.env, PORT: String(PORTA) },
+      myRelay = spawn(process.execPath, ['relay.js'], {
+        cwd: relayDir, env: { ...process.env, PORT: String(PORT) },
         stdio: ['ignore', 'ignore', 'inherit'],
       });
-      for (let i = 0; i < 30 && !(await ping()); i++) await espera(300);
-      if (!(await ping())) { console.error('o relay nao subiu'); process.exit(1); }
-      console.log(`relay: subi um na porta ${PORTA} (morre junto com esta janela)`);
+      for (let i = 0; i < 30 && !(await ping()); i++) await wait(300);
+      if (!(await ping())) { console.error('the relay did not start'); process.exit(1); }
+      console.log(`relay: started one on port ${PORT} (it dies with this window)`);
     }
 
     const token = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, 'utf8').trim() : '';
 
     resetComputer();
-    // http_blacklist vazio: sem isto o computador nao alcanca o relay em 127.0.0.1, que e'
-    // exatamente a armadilha do $private no jogo.
+    // Empty http_blacklist: without it the computer cannot reach the relay on 127.0.0.1, exactly
+    // the $private trap of the game.
     writeSize({ http_blacklist: [], http_whitelist: ['*'], http_enable: true, http_websocket_enabled: true });
     fs.copyFileSync(path.join(ROOT, 'startup.lua'), path.join(COMPUTER, 'startup.lua'));
 
     const OUT = path.join(DATA, 'out');
     fs.rmSync(OUT, { recursive: true, force: true });
     fs.mkdirSync(OUT, { recursive: true });
-    // periphemu e' extensao do emulador (proibida em os/), e por isso mora aqui fora.
-    fs.writeFileSync(path.join(OUT, 'perifericos.lua'), [
+    // periphemu is an emulator extension (forbidden in os/), which is why it lives out here.
+    fs.writeFileSync(path.join(OUT, 'peripherals.lua'), [
       'if not periphemu then return end',
       'pcall(periphemu.create, "left", "speaker")',
-      '-- Monitores para experimentar o "Enviar para monitor" da barra de tarefas. No modo',
-      '-- grafico cada um abre a propria janela; no headless o CraftOS-PC recusa.',
+      '-- Monitors to try the taskbar\'s "To <monitor>" menu. In graphics mode each one',
+      '-- opens its own window; in headless mode CraftOS-PC refuses to create them.',
       'pcall(periphemu.create, "top", "monitor")',
       'pcall(periphemu.create, "right", "monitor")',
     ].join('\n'));
 
-    // O .settings do CC e' tabela LUA (textutils.serialize), nao JSON: `{"a":"b"}` nao
-    // carrega, e a falha e' silenciosa - o OS so' abriria sem relay nenhum.
+    // CC's .settings is a LUA table (textutils.serialize), not JSON: `{"a":"b"}` does not load, and
+    // it fails silently, leaving the OS with no relay at all.
     fs.writeFileSync(path.join(COMPUTER, '.settings'), [
       '{',
-      `  ["mosaic.relay.url"] = "ws://127.0.0.1:${PORTA}/ws/computer",`,
+      `  ["mosaic.relay.url"] = "ws://127.0.0.1:${PORT}/ws/computer",`,
       `  ["mosaic.relay.token"] = "${token.replace(/"/g, '')}",`,
-      '  ["mosaic.som.enabled"] = true,',
-      '  ["mosaic.som.volume"] = 1,',
+      '  ["mosaic.sound.enabled"] = true,',
+      '  ["mosaic.sound.volume"] = 1,',
       '  ["mosaic.autostart"] = {',
-      '    "/out/perifericos.lua",',
+      '    "/out/peripherals.lua",',
       '  },',
       '}',
       '',
     ].join('\n'));
 
-    // `--check` faz o mesmo preparo mas roda headless e confere, em vez de abrir a janela.
-    // Existe para o preparo nao apodrecer calado: se o formato do .settings mudar, ou o
-    // musicd parar de enxergar o relay, isto acusa - e ninguem descobre so' ao abrir.
+    // `--check` does the same setup but runs headless and verifies it instead of opening the
+    // window. It keeps the setup from rotting quietly: if the .settings format changes or musicd
+    // stops seeing the relay, this complains.
     if (process.argv.includes('--check')) {
-      fs.writeFileSync(path.join(OUT, 'checar.lua'), [
-        'sleep(2)',   // deixa os perifericos e os servicos subirem',
+      fs.writeFileSync(path.join(OUT, 'check.lua'), [
+        'sleep(2)',   // let the peripherals and services come up',
         'local L = {}',
-        'local function diz(k, v) L[#L + 1] = k .. "=" .. tostring(v) end',
-        'diz("relay.url", settings.get("mosaic.relay.url"))',
-        'diz("speaker", peripheral.find("speaker") ~= nil)',
+        'local function say(k, v) L[#L + 1] = k .. "=" .. tostring(v) end',
+        'say("relay.url", settings.get("mosaic.relay.url"))',
+        'say("speaker", peripheral.find("speaker") ~= nil)',
         'local st = mosaic.musicStatus and mosaic.musicStatus()',
-        'diz("musicd", st ~= nil)',
-        'diz("musicd.relay", st and st.relay)',
-        'diz("musicd.temSom", st and st.temSom)',
+        'say("musicd", st ~= nil)',
+        'say("musicd.relay", st and st.relay)',
+        'say("musicd.hasSound", st and st.hasSound)',
         'local doc, err = mosaic.lib("httpx").gatewayJSON("/api/deps")',
-        'diz("relay.deps", doc and (tostring(doc.ok) .. " falta:" .. table.concat(doc.falta or {}, ",")) or ("ERRO " .. tostring(err)))',
+        'say("relay.deps", doc and (tostring(doc.ok) .. " missing:" .. table.concat(doc.missing or {}, ",")) or ("ERROR " .. tostring(err)))',
         'local h = fs.open("/out/live.txt", "w") h.write(table.concat(L, "\\n")) h.close()',
         'os.shutdown()',
       ].join('\n'));
       fs.writeFileSync(path.join(COMPUTER, '.settings'),
         fs.readFileSync(path.join(COMPUTER, '.settings'), 'utf8')
-          .replace('"/out/perifericos.lua",', '"/out/perifericos.lua",\n    "/out/checar.lua",'));
+          .replace('"/out/peripherals.lua",', '"/out/peripherals.lua",\n    "/out/check.lua",'));
       run([...mounts(true), '--mount-rw', `/out=${OUT}`], 60000);
       const rel = path.join(OUT, 'live.txt');
-      if (meuRelay) meuRelay.kill();
-      if (!fs.existsSync(rel)) { console.error('o OS nao chegou a conferir nada'); process.exit(1); }
-      const texto = fs.readFileSync(rel, 'utf8');
-      console.log(texto);
-      const ruim = /=(false|nil)|ERRO/.test(texto);
-      process.exit(ruim ? 1 : 0);
+      if (myRelay) myRelay.kill();
+      if (!fs.existsSync(rel)) { console.error('the OS did not get to check anything'); process.exit(1); }
+      const text = fs.readFileSync(rel, 'utf8');
+      console.log(text);
+      const bad = /=(false|nil)|ERROR/.test(text);
+      process.exit(bad ? 1 : 0);
     }
 
     console.log('');
-    console.log('  Mosaic ao vivo no CraftOS-PC');
+    console.log('  Mosaic live on CraftOS-PC');
     console.log('  ---------------------------------------------');
-    console.log(`  relay:       http://127.0.0.1:${PORTA}/`);
-    console.log('  alto-falante: left      monitores: top, right');
-    console.log('  som:         abra Musica, cole um link ou digite um nome');
-    console.log('  monitor:     botao direito no botao da barra de tarefas');
+    console.log(`  relay:       http://127.0.0.1:${PORT}/`);
+    console.log('  speaker:     left      monitors: top, right');
+    console.log('  sound:       open Music, paste a link or type a name');
+    console.log('  monitor:     right-click a taskbar button');
     console.log('');
-    console.log('  Feche a janela do CraftOS-PC para encerrar.');
+    console.log('  Close the CraftOS-PC window to quit.');
     console.log('');
 
     const gui = EXE.replace('_console', '');
-    const filho = spawn(gui, ['-d', DATA, ...mounts(true), '--mount-rw', `/out=${OUT}`],
+    const child = spawn(gui, ['-d', DATA, ...mounts(true), '--mount-rw', `/out=${OUT}`],
       { stdio: 'inherit' });
-    filho.on('close', () => { if (meuRelay) meuRelay.kill(); process.exit(0); });
+    child.on('close', () => { if (myRelay) myRelay.kill(); process.exit(0); });
   })();
   return;
 }
 
 if (cmd === 'bench') {
   resetComputer();
-  // O relatorio sai por arquivo e nao pela tela: ele passou das 19 linhas do terminal e as
-  // medidas do fim rolavam para fora sem ninguem notar que faltavam.
+  // The report goes to a file, not the screen: it outgrew the 19 terminal lines and the last
+  // measurements scrolled away unnoticed.
   const OUT = path.join(DATA, 'out');
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
@@ -253,86 +249,76 @@ if (cmd === 'bench') {
     '--script', path.join(ROOT, 'tools', 'test', 'bench.lua')]);
   const rel = path.join(OUT, 'bench.txt');
   if (!fs.existsSync(rel)) {
-    console.error('O bench nao gerou /out/bench.txt - provavelmente quebrou antes do relatorio.');
+    console.error('The bench wrote no /out/bench.txt; it probably broke before the report.');
     process.exit(1);
   }
-  const texto = fs.readFileSync(rel, 'utf8');
-  console.log(texto);
-  // Guarda a ultima medida, para dar diff entre uma otimizacao e outra.
-  const dest = positional[1] || path.join(ROOT, 'docs', 'bench-ultimo.txt');
+  const text = fs.readFileSync(rel, 'utf8');
+  console.log(text);
+  // Keeps the last measurement, to diff one optimisation against another.
+  const dest = positional[1] || path.join(ROOT, 'docs', 'bench-latest.txt');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, texto);
+  fs.writeFileSync(dest, text);
   process.exit(0);
 }
 
 if (cmd === 'test') {
-  // DUAS suites, e as duas rodam sempre:
-  //   run.lua         o kernel, as libs e os apps abrindo
-  //   regression.lua  os casos que ja quebraram uma vez (sha1, atualizacao transacional)
+  // TWO suites, and both always run:
+  //   run.lua         the kernel, the libs and the apps opening
+  //   regression.lua  cases that broke once (sha1, transactional update)
   //
-  // A regressao roda SO' aqui, e nao no emulador em JS: ela usa `assert` e desliga o
-  // computador no fim, e o serializador de JSON daquele emulador nao aguenta o `%d` do
-  // fengari. Ela ficou orfa por um tempo - nenhum comando a executava - justamente cobrindo
-  // a parte mais perigosa do OS, que e' a atualizacao que troca arquivo por baixo.
-  function suite(script, prazo) {
+  // The regression suite runs ONLY here, not on the JS emulator: that emulator's JSON serialiser
+  // cannot take fengari's `%d`. It was orphaned for a while, with no command running it, while
+  // covering the most dangerous part of the OS: the update that swaps files underneath it.
+  function suite(script, timeout) {
     resetComputer();
-    const { out, status } = run([...mounts(true), '--script', path.join(ROOT, 'tools', 'test', script)], prazo);
+    const { out, status } = run([...mounts(true), '--script', path.join(ROOT, 'tools', 'test', script)], timeout);
     const result = out.replace(/\r/g, '').split('\n')
       .map((l) => l.replace(/\s+$/, ''))
       .filter((l) => /self-check:|^\s+- /.test(l));
-    // As linhas se repetem a cada quadro; ficamos com a ultima ocorrencia de cada uma.
+    // Lines repeat on every frame; we keep the last occurrence of each.
     const seen = new Set();
     let unique = [];
     for (const l of result.reverse()) if (!seen.has(l.trim())) { seen.add(l.trim()); unique.unshift(l.trim()); }
-    // O headless despeja a tela a cada mudanca, entao a MESMA frase aparece meio digitada
-    // varias vezes - e tudo na MESMA linha de saida, nao em linhas separadas:
-    //   "Regression   Regression self-check:   Regression self-check: 26 ok, 0 falhas"
-    // Por isso nao adianta filtrar linha repetida: fica-se com a ultima ocorrencia completa
-    // dentro da linha.
-    const COMPLETA = /[A-Za-z]+ self-check: \d+ ok, \d+ falhas/g;
+    // Headless dumps the screen on every change, so the SAME sentence shows up half typed several
+    // times, all on the SAME output line:
+    //   "Regression   Regression self-check:   Regression self-check: 26 ok, 0 failures"
+    // That is why filtering repeated lines is not enough: we take the last complete occurrence
+    // inside the line.
+    const FULL_LINE = /[A-Za-z]+ self-check: \d+ ok, \d+ failures/g;
     unique = unique.map((l) => {
-      const m = l.match(COMPLETA);
+      const m = l.match(FULL_LINE);
       return m ? m[m.length - 1] : l;
     });
     if (unique.length) { console.log(unique.join('\n')); return status || 0; }
-    // Sem a linha do self-check o teste abortou antes do fim (erro de sintaxe, arquivo que
-    // falta, computador travado). Isso NAO e' sucesso: sair com 0 aqui ja deixou passar um
-    // commit vermelho uma vez, porque o `&&` da linha de comando seguiu em frente.
-    console.log(`(${script} nao chegou ao resultado; tela final:)`);
+    // Without the self-check line the test aborted before the end (syntax error, missing file,
+    // stuck computer). That is NOT success: exiting with 0 here once let a red commit through.
+    console.log(`(${script} reached no result; final screen:)`);
     console.log(lastScreen(out));
     return 1;
   }
-  // Tempo folgado no run.lua: aqui o relogio e' real, e os testes que esperam a batida de um
-  // servico (a musica) custam segundos de verdade, nao passos virtuais como no emulador.
+  // run.lua gets generous time: the clock is real here, and the tests that wait for a service
+  // heartbeat (music) cost real seconds, not virtual steps as in the emulator.
   const a = suite('run.lua', 300000);
   const b = suite('regression.lua', 120000);
   process.exit(a || b);
 }
 
-// Liga o OS e tira um print PNG de verdade (pixels, fonte e cores do CraftOS-PC).
-// Precisa do modo grafico: uma janela abre por alguns segundos e fecha sozinha.
-// `configExtra` existe para o cenario que precisa alcancar o relay: por padrao o CraftOS-PC
-// bloqueia IP local, como o CC:T do jogo. O padrao continua estrito de proposito - so' quem
-// declara que precisa e' que afrouxa.
-function bootAndShoot(actions, secs, outFile, configExtra) {
+// Boots the OS and takes a real PNG screenshot (CraftOS-PC pixels, font and colours). Needs
+// graphics mode: a window opens for a few seconds and closes by itself.
+function bootAndShoot(actions, secs, outFile) {
   resetComputer();
-  if (configExtra) writeSize(configExtra);
   fs.copyFileSync(path.join(ROOT, 'startup.lua'), path.join(COMPUTER, 'startup.lua'));
   const SHOTS = path.join(DATA, 'screenshots');
   fs.rmSync(SHOTS, { recursive: true, force: true });
   const OUT = path.join(DATA, 'out');
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
-  // O reator falso vive em tools/test, que nao e' montado no computador: vai junto
-  // para /out, que ja e' montado rw para o snap.
-  fs.copyFileSync(path.join(ROOT, 'tools', 'test', 'fake-reactor.lua'),
-    path.join(OUT, 'fake-reactor.lua'));
-  fs.cpSync(path.join(ROOT, 'examples', 'afazeres'), OUT, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'examples', 'todo'), OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, 'snap.lua'), [
     'mosaic.minimize()',
     `sleep(${secs})`,
     ...actions,
-    // term.screenshot e uma extensao do CraftOS-PC; captura a tela real, nao o redirect.
+    // term.screenshot is a CraftOS-PC extension; it captures the real screen, not the redirect.
     'local shoot = term.screenshot or (term.native and term.native().screenshot)',
     'if shoot then pcall(shoot) end',
     'sleep(1)',
@@ -356,202 +342,119 @@ function bootAndShoot(actions, secs, outFile, configExtra) {
 }
 
 if (cmd === 'shot') {
-  // Instala o programa de exemplo pelo mesmo caminho de quem arrasta os arquivos.
-  const instalaExemplo = [
+  // Installs the example program the same way as someone dragging the files in.
+  const installExample = [
     'local pr, fx = mosaic.lib("programs"), mosaic.lib("fsx")',
     'local r = mosaic.require("apps.registry")',
-    'local function arq(n) return { name = n, data = fx.readBinary("/out/" .. n) } end',
-    'assert(pr.install(assert(pr.prepare(arq("afazeres.lua"), nil, { arq("afazeres.nfp") }))))',
+    'local function file(n) return { name = n, data = fx.readBinary("/out/" .. n) } end',
+    'assert(pr.install(assert(pr.prepare(file("todo.lua"), nil, { file("todo.nfp") }))))',
     'mosaic.emit("apps_changed") sleep(0.5)',
   ];
   const special = {
-    instalar: [...instalaExemplo, 'fx.write("/horta.lua", "print(1)")',
+    install: [...installExample, 'fx.write("/garden.lua", "print(1)")',
       'r.open(r.byId("install")) sleep(1.5)'],
-    afazeres: [...instalaExemplo,
-      'fx.writeJSON("/home/afazeres.json", { { text = "Levar gelo seco ao reator", done = true },',
-      '  { text = "Plantar trigo no andar 2", done = false }, { text = "Arrumar o bau da entrada", done = false } })',
-      'r.open(r.byId("user:afazeres")) sleep(1.5)'],
+    todo: [...installExample,
+      'fx.writeJSON("/home/todo.json", { { text = "Refill the furnaces", done = true },',
+      '  { text = "Plant wheat on floor 2", done = false }, { text = "Sort the chest by the door", done = false } })',
+      'r.open(r.byId("user:to-do")) sleep(1.5)'],
     pointer: ['mosaic.togglePointer()', 'local p = mosaic.pointer()', 'p.x, p.y = 20, 8', 'sleep(1)'],
-    // Clique direito na area de trabalho e depois "Sobre", para fotografar o dialogo com o logo.
-    // Escolhe pelo teclado (End vai para o ultimo item, que e' o Sobre) em vez de clicar numa
-    // linha fixa: o menu mudou de 5 para 9 itens quando a area de trabalho virou pasta, e a
-    // coordenada cravada passou a acertar "Atualizar".
-    // Linha 15 e' area vazia tanto em 51x19 quanto em 80x30; a linha 8 caia em cima de
-    // um icone no tamanho padrao, e ai o menu era o do item, sem "Sobre".
+    // Right-click on the desktop and then "About", to photograph the dialog with the logo. It picks
+    // by keyboard (End goes to the last item) instead of clicking a fixed row, because the menu
+    // length changes. Row 15 is empty desktop at both 51x19 and 80x30.
     about: ['os.queueEvent("mouse_click", 2, 30, 15)', 'sleep(1)',
             'os.queueEvent("key", keys["end"], false)', 'sleep(0.5)',
             'os.queueEvent("key", keys.enter, false)', 'sleep(2)'],
-    // Menu Iniciar aberto e o clique direito num programa dele. A altura vem do proprio
-    // terminal para o cenario valer em 51x19 e em 80x30 sem duas coordenadas cravadas.
-    // A pasta Programas, para conferir todos os icones de uma vez.
-    programas: ['mosaic.require("apps.registry").openFile("/home/programas")', 'sleep(2)'],
-    // A calculadora com historico de verdade: digita algumas contas antes da foto, senao
-    // o print e' so' uma janela vazia. `calcpad` abre o teclado de botoes com F2.
+    // Start menu open plus a right-click on one of its programs. The height comes from the terminal
+    // itself so the scenario works at 51x19 and 80x30. The Programs folder, to check every icon at
+    // once.
+    programs: ['mosaic.require("apps.registry").openFile("/home/programs")', 'sleep(2)'],
+    // The calculator with real history: types some math before the shot, or it would be just an
+    // empty window. `calcpad` opens the button keypad with F2.
     calc: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'local function digita(s) for i = 1, #s do os.queueEvent("char", s:sub(i, i)) end os.queueEvent("key", keys.enter, false) sleep(0.6) end',
-                'digita("2(3+4)")', 'digita("raio = 12")', 'digita("2pi raio")',
-                'digita("5!+sqrt(81)")', 'digita("1/0")', 'sleep(0.5)'],
+                'local function enter(s) for i = 1, #s do os.queueEvent("char", s:sub(i, i)) end os.queueEvent("key", keys.enter, false) sleep(0.6) end',
+                'enter("2(3+4)")', 'enter("radius = 12")', 'enter("2pi radius")',
+                'enter("5!+sqrt(81)")', 'enter("1/0")', 'sleep(0.5)'],
     calcpad: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'local function digita(s) for i = 1, #s do os.queueEvent("char", s:sub(i, i)) end os.queueEvent("key", keys.enter, false) sleep(0.6) end',
-                'digita("2(3+4)")', 'digita("raio = 12")', 'digita("2pi raio")',
-                'digita("5!+sqrt(81)")', 'digita("1/0")', 'sleep(0.5)',
+                'local function enter(s) for i = 1, #s do os.queueEvent("char", s:sub(i, i)) end os.queueEvent("key", keys.enter, false) sleep(0.6) end',
+                'enter("2(3+4)")', 'enter("radius = 12")', 'enter("2pi radius")',
+                'enter("5!+sqrt(81)")', 'enter("1/0")', 'sleep(0.5)',
                 'os.queueEvent("key", keys.f2, false)', 'sleep(1.2)'],
-    // Aba Blocos. O clique vai na linha das abas da janela da calculadora, achada pelo
-    // mosaic.list() em vez de coordenada cravada: a janela nasce em cascata.
-    calcblocos: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculadora" then',
+    // Blocks tab. The click goes to the tab row of the calculator window, found through
+    // mosaic.list() instead of a fixed coordinate: windows open in a cascade.
+    calcblocks: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
+                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculator" then',
                 '  os.queueEvent("mouse_click", 1, p.x + 10, p.y + p.h) end end',
                 'sleep(1.5)'],
-    // Aba Grafico. Mesmo truque do calcblocos, so' que o botao fica mais a direita.
-    calcgraf: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculadora" then',
+    // Graph tab. Same trick as calcblocks, with the button further right.
+    calcgraph: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
+                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculator" then',
                 '  os.queueEvent("mouse_click", 1, p.x + 20, p.y + p.h) end end',
                 'sleep(2)'],
-    calcbaus: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculadora" then',
+    calcchests: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
+                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculator" then',
                 '  os.queueEvent("mouse_click", 1, p.x + 31, p.y + p.h) end end',
                 'sleep(2)'],
-    // Blocos em 3D: abre a aba, gera uma cupula e liga a caixa 3D com Alt+3.
+    // Blocks in 3D: opens the tab, picks a sphere and ticks the 3D box.
     calc3d: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculadora" then',
+                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculator" then',
                 '  os.queueEvent("mouse_click", 1, p.x + 10, p.y + p.h)',
                 '  sleep(1)',
-                // abre a lista de formas e escolhe Esfera (6a linha), que rende mais em 3D
+                // opens the shape list and picks Sphere (6th row), which looks better in 3D
                 '  os.queueEvent("mouse_click", 1, p.x + 10, p.y + 1)',
                 '  sleep(1)',
                 '  os.queueEvent("mouse_click", 1, p.x + 10, p.y + 7)',
                 '  sleep(1)',
-                '  os.queueEvent("mouse_click", 1, p.x + 41, p.y + 1) end end',
+                '  os.queueEvent("mouse_click", 1, p.x + 43, p.y + 1) end end',
                 'sleep(3)'],
-    // Demos 3D. Eles nao estao no registry de proposito, entao abrem pelo caminho mesmo.
-    cubo: ['mosaic.launchWith({ title = "Cubo 3D", w = 50, h = 17 }, "/os/demos/cubo.lua")',
-                'sleep(3)'],
-    terreno: ['mosaic.launchWith({ title = "Terreno", w = 50, h = 17 }, "/os/demos/terreno.lua")',
-                'sleep(3)'],
-    // Espaco para a foto: o modelo para no angulo inicial (frente e lateral, com a agua
-    // furtada do telhado de perfil) em vez de sair num quadro qualquer do giro.
-    modelo: ['mosaic.launchWith({ title = "Modelos", w = 50, h = 17 }, "/os/demos/modelo.lua")',
-                'sleep(1)', 'os.queueEvent("key", keys.space, false)', 'sleep(1.5)'],
-    // O mesmo visualizador na Suzanne do Blender: N troca de modelo (a lista sai em ordem
-    // alfabetica, entao casa vem antes de monkey).
-    modelosuz: ['mosaic.launchWith({ title = "Modelos", w = 50, h = 17 }, "/os/demos/modelo.lua")',
-                'sleep(1)', 'os.queueEvent("key", keys.space, false)', 'sleep(0.3)',
-                'os.queueEvent("key", keys.n, false)', 'sleep(0.3)',
-                // Meia volta: a Suzanne sai do Blender de costas para a camera do orbit.
-                'for _ = 1, 21 do os.queueEvent("key", keys.left, false) sleep(0.05) end', 'sleep(1.5)'],
-    // O mesmo cubo com a paleta de oito degraus ligada (tecla P), para comparar lado a lado.
-    cubopal: ['mosaic.launchWith({ title = "Cubo 3D", w = 50, h = 17 }, "/os/demos/cubo.lua")',
-                'sleep(2)', 'os.queueEvent("key", keys.p, false)', 'sleep(2)'],
-    // Liga a paleta de 3D e SAI: prova que ela volta ao normal. Se o icone do Paint ou o do
-    // Reator sairem cinzas neste print, o restore nao funcionou.
-    cubopalvolta: ['mosaic.launchWith({ title = "Cubo 3D", w = 50, h = 17 }, "/os/demos/cubo.lua")',
-                'sleep(2)', 'os.queueEvent("key", keys.p, false)', 'sleep(1.5)',
-                'os.queueEvent("key", keys.q, false)', 'sleep(2)'],
-    // Modo arame, na casa e nao na Suzanne: com 968 triangulos as arestas se encostam e o
-    // arame vira uma mancha cinza. Arame se le com pouco poligono.
-    arame: ['mosaic.launchWith({ title = "Modelos", w = 50, h = 17 }, "/os/demos/modelo.lua")',
-                'sleep(1)', 'os.queueEvent("key", keys.space, false)', 'sleep(0.3)',
-                'os.queueEvent("key", keys.a, false)', 'sleep(1.5)'],
-    // O menu de janela com monitores de mentira. Monitor de verdade nao existe no CraftOS-PC
-    // headless nem sai no print do modo grafico (o term.screenshot fotografa so' a janela do
-    // computador), mas o MENU aparece na tela do computador - e e' ele que se quer mostrar.
+    // The window menu with fake monitors. Real monitors do not exist in headless CraftOS-PC and do
+    // not show in the graphics-mode screenshot, but the MENU appears on the computer screen, and
+    // that is what we want to show.
     monitor: ['local fp = dofile("/test/fake-periph.lua")',
                 'fp.monitor("monitor_0", 30, 10)',
                 'fp.monitor("monitor_1", 60, 20)',
-                'fp.instalar()',
-                'mosaic.launchWith({ title = "Relogio", w = 24, h = 8 }, "/os/apps/clock.lua")',
+                'fp.install()',
+                'mosaic.launchWith({ title = "Clock", w = 24, h = 8 }, "/os/apps/clock.lua")',
                 'sleep(2)',
-                // Clique direito no botao da barra de tarefas, achado pelo titulo em vez de
-                // coordenada cravada: o botao encolhe conforme o numero de janelas abertas.
+                // Right-click on the taskbar button, found by title: the button shrinks as windows
+                // open.
                 'local _, H = mosaic.screenSize()',
                 'for _, s in ipairs(mosaic.wm.slots) do',
-                '  if s.p.title == "Relogio" then os.queueEvent("mouse_click", 2, s.x1 + 1, H) end end',
+                '  if s.p.title == "Clock" then os.queueEvent("mouse_click", 2, s.x1 + 1, H) end end',
                 'sleep(2)'],
-    // O navegador com uma pagina DE VERDADE, pelo relay. Aqui nao ha mentira nenhuma: se o
-    // relay nao estiver no ar, o print sai com a mensagem de erro - e isso e' informacao.
-    web: ['settings.set("mosaic.relay.url", "ws://127.0.0.1:8765/ws/computer")',
-                `settings.set("mosaic.relay.token", ${JSON.stringify(
-                  fs.existsSync(path.join(ROOT, 'relay', '.token'))
-                    ? fs.readFileSync(path.join(ROOT, 'relay', '.token'), 'utf8').trim() : '')})`,
-                'local r = mosaic.require("apps.registry") r.open(r.byId("browser"))',
-                'sleep(1.5)',
-                'for ch in ("tweaked.cc/peripheral/speaker.html"):gmatch(".") do os.queueEvent("char", ch) end',
-                'os.queueEvent("key", keys.enter, false)',
-                'sleep(5)'],
-    // A busca, que e' o outro caminho do navegador.
-    webbusca: ['settings.set("mosaic.relay.url", "ws://127.0.0.1:8765/ws/computer")',
-                `settings.set("mosaic.relay.token", ${JSON.stringify(
-                  fs.existsSync(path.join(ROOT, 'relay', '.token'))
-                    ? fs.readFileSync(path.join(ROOT, 'relay', '.token'), 'utf8').trim() : '')})`,
-                'local r = mosaic.require("apps.registry") r.open(r.byId("browser"))',
-                'sleep(1.5)',
-                'for ch in ("alto falante minecraft computercraft"):gmatch(".") do os.queueEvent("char", ch) end',
-                'os.queueEvent("key", keys.enter, false)',
-                'sleep(5)'],
-    // O painel do cluster com uma frota de mentira: levantar cinco computadores de verdade
-    // so' para tirar um print nao se paga, e o fake ja cobre o que a tela precisa desenhar
-    // (mais de um grupo, turtle com e sem combustivel, no fora do ar).
-    cluster: ['dofile("/test/fake-cluster.lua").instalar(mosaic)',
+    // The cluster panel with a fake fleet: starting five real computers for one screenshot is not
+    // worth it, and the fake already covers what the screen must draw (more than one group, turtles
+    // with and without fuel, a node offline).
+    cluster: ['dofile("/test/fake-cluster.lua").install(mosaic)',
                 'local r = mosaic.require("apps.registry") r.open(r.byId("cluster"))',
                 'sleep(2.5)'],
-    // Prospeccao com o scanner falso, que devolve os nomes de bloco que sairam do servidor
-    // de verdade - inclusive os modados, que sao os que quebram classificacao ingenua.
-    geo: ['dofile("/test/fake-geo.lua").instalar()',
-                'local r = mosaic.require("apps.registry") r.open(r.byId("geo"))',
-                'sleep(1.5)',
-                // O app abre vazio de proposito (a varredura custa energia, entao ele
-                // espera voce pedir). Sem apertar Varrer, o print seria uma caixa cinza.
-                'os.queueEvent("key", keys.right, false) sleep(0.4)',
-                'os.queueEvent("key", keys.enter, false) sleep(2.5)'],
-    // O tocador com uma fila de mentira. Sem isto o print seria uma janela vazia dizendo
-    // "cole um link": o relay de verdade levaria 30 s e dependeria da internet.
-    musica: ['local fp = dofile("/test/fake-periph.lua")',
+    // The player with a fake queue. Without this the shot would be an empty window: the real relay
+    // would take 30 s and depend on the internet.
+    music: ['local fp = dofile("/test/fake-periph.lua")',
                 'fp.speaker("speaker_0")',
                 'local h = fp.http()',
                 'local n = 0',
-                'h.responde("/api/musica", function()',
+                'h.respond("/api/music", function()',
                 '  n = n + 1',
-                '  local nomes = { "C418 - Sweden", "C418 - Wet Hands", "Lena Raine - Pigstep" }',
+                '  local names = { "C418 - Sweden", "C418 - Wet Hands", "Lena Raine - Pigstep" }',
                 '  local durs = { 216, 90, 148 }',
                 '  return string.format(',
-                '    [[{"id":"abc000000000000%d","titulo":"%s","autor":"C418","duracao":%d,"blocos":%d}]],',
-                '    n, nomes[n] or "Faixa", durs[n] or 100, math.ceil((durs[n] or 100) / 2.73))',
+                '    [[{"id":"abc000000000000%d","title":"%s","author":"C418","duration":%d,"chunks":%d}]],',
+                '    n, names[n] or "Track", durs[n] or 100, math.ceil((durs[n] or 100) / 2.73))',
                 'end)',
-                'h.responde("/api/audio/", string.rep("\\170", 16 * 1024))',
-                'fp.instalar()',
+                'h.respond("/api/audio/", string.rep("\\170", 16 * 1024))',
+                'fp.install()',
                 'settings.set("mosaic.relay.url", "ws://127.0.0.1:8765/ws/computer")',
                 'settings.set("mosaic.relay.token", "x")',
                 'local r = mosaic.require("apps.registry") r.open(r.byId("music"))',
                 'sleep(1)',
-                'for _ = 1, 3 do os.queueEvent("mosaic:music_cmd", "add", "faixa") sleep(1.2) end',
+                'for _ = 1, 3 do os.queueEvent("mosaic:music_cmd", "add", "track") sleep(1.2) end',
                 'sleep(1.5)'],
-    // O painel do reator com um reator de mentira: o de verdade so' existe no jogo.
-    // `janela` e' o tamanho, para conferir o mesmo painel em tela de monitor.
-    reator: ['dofile("/out/fake-reactor.lua").instalar()',
-                'local W, H = mosaic.screenSize()',
-                'mosaic.launchWith({ title = "Reator", x = 1, y = 1, w = W, h = H - 1 }, "/os/apps/reactor.lua")',
-                'sleep(6)'],
-    // O mesmo painel no tamanho do monitor de verdade do servidor: 36x24 na escala 0,5.
-    reatormon: ['dofile("/out/fake-reactor.lua").instalar()',
-                'mosaic.launchWith({ title = "Reator", x = 1, y = 1, w = 36, h = 24 }, "/os/apps/reactor.lua")',
-                'sleep(6)'],
-    // O painel do reator em 3D: a aba fica depois de Painel, Controle e Config.
-    reator3d: ['dofile("/out/fake-reactor.lua").instalar()',
-                'local W, H = mosaic.screenSize()',
-                'mosaic.launchWith({ title = "Reator", x = 1, y = 1, w = W, h = H - 1 }, "/os/apps/reactor.lua")',
-                'sleep(4)',
-                'for _, p in ipairs(mosaic.list()) do if p.title == "Reator" then',
-                '  os.queueEvent("mouse_click", 1, p.x + 27, p.y + p.h) end end',
-                // Espaco congela o giro: sem isso cada print sai num angulo diferente e
-                // nao da' para comparar um ajuste com o outro.
-                'sleep(0.5)', 'os.queueEvent("key", keys.space, false)', 'sleep(1.5)'],
     startctx: ['local _, H = mosaic.screenSize()',
                'os.queueEvent("mouse_click", 1, 3, H)', 'sleep(1)',
                'os.queueEvent("mouse_click", 2, 5, 5)', 'sleep(1.5)'],
   };
-  // Abre pelo registry quando o app tem entrada la: e assim que o usuario abre, com o
-  // titulo e o tamanho de janela certos. Sem isso o print mostrava "files" no lugar de
-  // "Arquivos", e numa janela menor que a de verdade.
+  // Opens through the registry when the app has an entry there: that is how the user opens it, with
+  // the right title and window size.
   const actions = special[arg] || (arg ? [
     'local r = mosaic.require("apps.registry")',
     `local a = r.byId("${arg}")`,
@@ -559,24 +462,21 @@ if (cmd === 'shot') {
     'sleep(2)',
   ] : []);
   if (arg && !special[arg] && !fs.existsSync(path.join(ROOT, 'os', 'apps', `${arg}.lua`))) {
-    console.error(`nao existe os/apps/${arg}.lua`);
+    console.error(`no such app: os/apps/${arg}.lua`);
     process.exit(2);
   }
-  // `web` fala com o relay de verdade, entao precisa do IP local liberado e do relay no ar.
-  const precisaRelay = arg === 'web' || arg === 'webbusca';
-  const file = bootAndShoot(actions, arg ? 2 : 3, positional[1], precisaRelay
-    ? { http_blacklist: [], http_whitelist: ['*'], http_enable: true } : null);
+  const file = bootAndShoot(actions, arg ? 2 : 3, positional[1]);
   if (!file) {
-    console.error('O CraftOS-PC nao gerou o print. Ele precisa do modo grafico (nao roda headless).');
+    console.error('CraftOS-PC wrote no screenshot. It needs graphics mode (it does not work headless).');
     process.exit(1);
   }
   console.log(file);
   process.exit(0);
 }
 
-// Liga o OS de verdade, executa `actions` (Lua) e devolve a tela composta.
-// A tela nao pode sair do despejo do headless: o relogio redesenha a cada segundo e o fim
-// da saida vira so a taskbar. Entao o proprio OS tira a foto, por um app de autostart.
+// Boots the real OS, runs `actions` (Lua) and returns the composed screen. It cannot come from the
+// headless dump: the clock redraws every second and the end of the output becomes just the taskbar.
+// So the OS takes the picture itself, through an autostart app.
 function bootAndSnap(actions, secs) {
   resetComputer();
   fs.copyFileSync(path.join(ROOT, 'startup.lua'), path.join(COMPUTER, 'startup.lua'));
@@ -597,7 +497,7 @@ function bootAndSnap(actions, secs) {
   run([...mounts(true), '--mount-rw', `/out=${OUT}`], (secs + 25) * 1000);
   const shot = path.join(OUT, 'screen.txt');
   if (!fs.existsSync(shot)) {
-    console.error('O OS nao chegou a tirar a foto da tela. Rode "node tools/craftos.js test".');
+    console.error('The OS did not get to take the screenshot. Run "node tools/craftos.js test".');
     process.exit(1);
   }
   return fs.readFileSync(shot, 'utf8').replace(/[ \t]+$/gm, '');
@@ -610,13 +510,13 @@ if (cmd === 'boot') {
 
 if (cmd === 'app') {
   if (!arg) {
-    console.error('uso: node tools/craftos.js app <nome>   (nome do arquivo em os/apps, sem .lua)');
+    console.error('usage: node tools/craftos.js app <name>   (file name in os/apps, without .lua)');
     console.error('apps: ' + fs.readdirSync(path.join(ROOT, 'os', 'apps')).map((f) => f.replace('.lua', '')).join(' '));
     process.exit(2);
   }
   const app = `/os/apps/${arg}.lua`;
   if (!fs.existsSync(path.join(ROOT, 'os', 'apps', `${arg}.lua`))) {
-    console.error(`nao existe ${app}`);
+    console.error(`does not exist: ${app}`);
     process.exit(2);
   }
   console.log(bootAndSnap([`mosaic.launch("${app}")`, 'sleep(2)'], 2));
@@ -624,7 +524,7 @@ if (cmd === 'app') {
 }
 
 if (cmd === 'exec') {
-  if (!arg) { console.error('uso: node tools/craftos.js exec "<codigo lua>"'); process.exit(2); }
+  if (!arg) { console.error('usage: node tools/craftos.js exec "<lua code>"'); process.exit(2); }
   resetComputer();
   const { out, status } = run([...mounts(true), '--exec', arg]);
   console.log(lastScreen(out));
@@ -632,12 +532,12 @@ if (cmd === 'exec') {
 }
 
 if (cmd === 'run') {
-  if (!arg) { console.error('uso: node tools/craftos.js run <arquivo.lua>'); process.exit(2); }
+  if (!arg) { console.error('usage: node tools/craftos.js run <file.lua>'); process.exit(2); }
   resetComputer();
   const { out, status } = run([...mounts(true), '--script', path.resolve(arg)]);
   console.log(lastScreen(out));
   process.exit(status || 0);
 }
 
-console.error(`comando desconhecido: ${cmd}\nuse: test | boot [segundos] | exec "<lua>" | run <arquivo.lua>`);
+console.error(`unknown command: ${cmd}\nuse: test | boot [seconds] | exec "<lua>" | run <file.lua>`);
 process.exit(2);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Abre um app no emulador e mostra a tela (topo, e depois de rolar ate o fim).
+// Opens an app in the emulator and shows its screen (top, and then scrolled to the end).
 //   node tools/debug.js os/apps/files.lua
-// (execFileSync porque a saida do emulador se perde quando ele chama process.exit num pipe.)
+// (execFileSync because the emulator output is lost when it calls process.exit on a pipe.)
 'use strict';
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -10,14 +10,14 @@ const path = require('path');
 const emu = path.join(__dirname, 'emu', 'emu.js');
 const dump = path.join(__dirname, 'emu', 'sandbox', 'dbg.txt');
 
-// O Git Bash reescreve "/os/apps/x.lua" como caminho do Windows; recupera o trecho util.
+// Git Bash rewrites "/os/apps/x.lua" as a Windows path; this recovers the useful part.
 let target = (process.argv[2] || '').split(String.fromCharCode(92)).join('/');
 const m = target.match(/(?:^|[/])(os[/].*)$/);
 if (m) target = '/' + m[1];
 else if (target && target[0] !== '/') target = '/' + target;
 
-// Um argumento "36x10" vira o tamanho da tela — util para conferir o layout num
-// monitor pequeno ou num pocket, sem precisar do jogo.
+// An argument like "36x10" sets the screen size, handy to check the layout on a small monitor or
+// pocket without the game.
 const rest = process.argv.slice(3);
 const size = [];
 const clicks = [];
@@ -35,5 +35,5 @@ try {
 }
 const w = (s) => fs.writeSync(1, s);
 if (fs.existsSync(dump)) w(fs.readFileSync(dump, 'utf8').replace(/[ \t]+$/gm, ''));
-else w('sem /dbg.txt — o emulador morreu antes de escrever\n');
+else w('no /dbg.txt: the emulator died before writing it\n');
 if (stderr.trim()) w('--- stderr ---\n' + stderr + '\n');

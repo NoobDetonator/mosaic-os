@@ -1,91 +1,65 @@
--- Casos reais encontrados na auditoria. Nao depende de rede nem de periferico real.
+-- Real cases that broke once. Needs no network and no real peripheral.
 package.path="/os/?.lua;"..package.path
 local results={}
 local function check(value,msg) assert(value,msg);results[#results+1]=msg end
 local function put(p,s) fs.makeDir(fs.getDir(p));local h=assert(fs.open(p,"w"));h.write(s);h.close() end
 local function read(p) local h=fs.open(p,"r");if not h then return nil end;local s=h.readAll();h.close();return s end
 local update=require("lib.update")
-check(update.sha1("")=="da39a3ee5e6b4b0d3255bfef95601890afd80709","sha1 vazio")
+check(update.sha1("")=="da39a3ee5e6b4b0d3255bfef95601890afd80709","sha1 empty")
 check(update.sha1("abc")=="a9993e364706816aba3e25717850c26c9cd0d89d","sha1 abc")
-check(update.sha1(string.rep("a",1000))=="291e9a6c66994949b57ba5e650361e98fc36b1ba","sha1 multibloco")
+check(update.sha1(string.rep("a",1000))=="291e9a6c66994949b57ba5e650361e98fc36b1ba","sha1 multi-block")
 local oldFetch=update.fetch
-local manifest={version="test",files={{path="os/regression.txt",size=3,sha1=update.sha1("new")},
-    {path="os/extra-regression.txt",optional=true,sha1=update.sha1("new")}}}
+local manifest={version="test",files={{path="os/regression.txt",size=3,sha1=update.sha1("new")}}}
 update.fetch=function(_,p) return p=="manifest.json" and textutils.serialiseJSON(manifest) or "new" end
 put("/os/regression.txt","old")
-local plan=update.prepare("https://example.invalid",false)
-check(#plan.files==1,"extras ausentes nao sao instalados")
+local plan=update.prepare("https://example.invalid")
 manifest.files[1].sha1=string.rep("0",40)
-check(not pcall(update.prepare,"https://example.invalid",false),"hash errado aborta verificacao")
+check(not pcall(update.prepare,"https://example.invalid"),"a wrong hash aborts the check")
 manifest.files[1].path="os/../home/wrong"
-check(not pcall(update.prepare,"https://example.invalid",false),"path traversal recusado")
+check(not pcall(update.prepare,"https://example.invalid"),"path traversal refused")
 update.fetch=oldFetch
 local oldFree=fs.getFreeSpace
 fs.getFreeSpace=function() return 0 end
-check(not update.apply(plan),"falta de espaco recusa antes de gravar")
-check(read("/os/regression.txt")=="old","recusa preserva arquivo")
+check(not update.apply(plan),"no space refuses before writing")
+check(read("/os/regression.txt")=="old","the refusal preserves the file")
 fs.getFreeSpace=oldFree
 local oldMove=fs.move
 local failed=false
 fs.move=function(a,b)
-    if a=="/.mosaic-update/new/1" and not failed then failed=true;error("falha injetada") end
+    if a=="/.mosaic-update/new/1" and not failed then failed=true;error("injected failure") end
     return oldMove(a,b)
 end
-local applied=update.apply(plan)
+local applied,why=update.apply(plan)
 fs.move=oldMove
-check(not applied and read("/os/regression.txt")=="old","falha no commit restaura original")
-check(not fs.exists("/.mosaic-update"),"rollback limpa journal")
-check(update.apply(plan),"commit valido conclui")
-check(read("/os/regression.txt")=="new","commit grava conteudo verificado")
-check(textutils.unserialiseJSON(read("/os/var/installed.json")).version=="test","versao gravada apos commit")
--- Simula queda apos mover original mas antes de mover arquivo novo.
+check(not applied and read("/os/regression.txt")=="old","a failed commit restores the original")
+check(not fs.exists("/.mosaic-update"),"rollback clears the journal: "..tostring(why))
+check(update.apply(plan),"a valid commit finishes")
+check(read("/os/regression.txt")=="new","commit writes the verified content")
+check(textutils.unserialiseJSON(read("/os/var/installed.json")).version=="test","version written after commit")
+-- Simulates a crash after moving the original but before moving the new file.
 put("/.mosaic-update/plan.json",textutils.serialiseJSON({files={{target="/os/regression.txt",existed=true}}}))
 fs.makeDir("/.mosaic-update/old")
 fs.move("/os/regression.txt","/.mosaic-update/old/1")
 update.recover()
-check(read("/os/regression.txt")=="new","recuperacao de queda restaura backup")
+check(read("/os/regression.txt")=="new","crash recovery restores the backup")
 fs.delete("/os/regression.txt")
 
--- Pacotes. Lista de mentira: aqui o /os e' a pasta do repositorio, e tirar um pacote de
--- verdade apagaria o codigo-fonte dele.
-local realPacks=update.packs
-local fake={{id="um",name="Um",files={"os/reg-um.txt","os/reg-comum.txt"}},
-    {id="dois",name="Dois",files={"os/reg-dois.txt","os/reg-comum.txt"}}}
-update.packs=function() return fake end
-local function entry(p,opt) return {path=p,size=3,sha1=update.sha1("new"),optional=opt} end
-manifest={version="test",packs=fake,files={entry("os/reg-base.txt"),entry("os/reg-um.txt",true),
-    entry("os/reg-dois.txt",true),entry("os/reg-comum.txt",true)}}
-local baixou=0
+-- Updating the system never touches what the person installed or saved.
+manifest={version="test",files={{path="os/reg-base.txt",size=3,sha1=update.sha1("new")}}}
+local downloads=0
 update.fetch=function(_,p)
     if p=="manifest.json" then return textutils.serialiseJSON(manifest) end
-    baixou=baixou+1
+    downloads=downloads+1
     return "new"
 end
-check(#update.prepare("https://example.invalid").files==1,"sem pedir, so' o sistema")
--- Atualizar o sistema nao encosta no que a pessoa instalou nem no que ela guardou.
-local mine={["/apps/reg-meu.lua"]="print(1)",["/apps/reg-pasta/dado.txt"]="42",["/apps/links.json"]="{\"reg-meu\":\"https://x.test/a.lua\"}",["/home/reg-nota.txt"]="oi"}
+local mine={["/apps/reg-mine.lua"]="print(1)",["/apps/reg-folder/data.txt"]="42",["/apps/links.json"]="{\"reg-mine\":\"https://x.test/a.lua\"}",["/home/reg-note.txt"]="hi"}
 for path,data in pairs(mine) do put(path,data) end
-check(update.apply(update.prepare("https://example.invalid")),"atualizacao do sistema conclui")
-for path,data in pairs(mine) do check(read(path)==data,"atualizar o OS preserva "..path);fs.delete(path) end
-check(not pcall(update.prepare,"https://example.invalid",{tres=true}),"pacote desconhecido e' recusado")
-check(update.apply(update.prepare("https://example.invalid",{um=true})),"instala o pacote pedido")
-check(read("/os/reg-comum.txt")=="new" and not fs.exists("/os/reg-dois.txt"),"pacote traz a lib comum e so' ela")
-baixou=0
-check(#update.prepare("https://example.invalid").files==0 and baixou==0,"o que esta igual nao e' baixado")
-put("/os/reg-um.txt","old")
-check(#update.prepare("https://example.invalid").files==1,"pacote instalado se atualiza sem pedir")
-put("/os/reg-dois.txt","new")
-update.removePack("um")
-check(not fs.exists("/os/reg-um.txt") and fs.exists("/os/reg-comum.txt"),"tirar poupa a lib que outro pacote usa")
-update.removePack("dois")
-check(not fs.exists("/os/reg-dois.txt") and not fs.exists("/os/reg-comum.txt"),"o ultimo leva a lib comum")
-check(fs.exists("/os/reg-base.txt"),"tirar pacote nao mexe no sistema")
+check(update.apply(update.prepare("https://example.invalid")),"the system update finishes")
+for path,data in pairs(mine) do check(read(path)==data,"updating the OS preserves "..path);fs.delete(path) end
+downloads=0
+check(#update.prepare("https://example.invalid").files==0 and downloads==0,"what is already the same is not downloaded")
 fs.delete("/os/reg-base.txt")
 update.fetch=oldFetch
-update.packs=realPacks
-for _,p in ipairs(update.packs()) do
-    for _,f in ipairs(p.files) do assert(fs.exists("/"..f),"packs.json cita "..f) end
-end
 
 local root=term.current()
 local wm=require("kernel.wm")
@@ -94,22 +68,22 @@ local ui=require("kernel.ui")
 proc.api.ui=ui;proc.parentShell=shell;wm.init(root);proc.init()
 local p=proc.spawn{title="ghost",x=3,y=3,w=20,h=5,fn=function() while true do os.pullEvent() end end}
 p.monitor={name="fake",p=window.create(root,1,1,20,5,false)}
-check(wm.hitTest(proc.list(),4,4).p~=p,"monitor nao captura clique do desktop")
-check(wm.topAt(proc.list(),4,4)~=p,"monitor nao oculta cursor do desktop")
+check(wm.hitTest(proc.list(),4,4).p~=p,"a monitor does not capture desktop clicks")
+check(wm.topAt(proc.list(),4,4)~=p,"a monitor does not hide the desktop cursor")
 proc.kill(p)
-check(p.monitor==nil,"fechar limpa monitor")
+check(p.monitor==nil,"closing clears the monitor")
 local mini=window.create(root,1,1,51,19,false)
 wm.init(mini);mini.reposition(1,1,26,10);wm.resize()
-check(wm.tiny,"resize recalcula modo compacto")
+check(wm.tiny,"resize recalculates compact mode")
 wm.init(root)
 local failing=proc.spawn{title="error",hidden=true,fn=function() os.pullEvent();error("app failure") end}
 local oldOpen=fs.open
-fs.open=function(path,mode) if path:find("/log/",1,true) then error("disco cheio") end;return oldOpen(path,mode) end
+fs.open=function(path,mode) if path:find("/log/",1,true) then error("disk full") end;return oldOpen(path,mode) end
 local safe=pcall(proc.resume,failing,"test")
 fs.open=oldOpen
-check(safe and failing.dead,"falha de log nao escapa do scheduler")
+check(safe and failing.dead,"a log failure does not escape the scheduler")
 
--- wget no Terminal: o da ROM baixa, e o Mosaic oferece por no menu Programas.
+-- wget in the Terminal: the ROM one downloads, and Mosaic offers to put it in the Programs menu.
 local realHttp,realCheck,oldStartup=http.get,http.checkURL,read("/startup.lua")
 local site={}
 http.checkURL=function() return true end
@@ -122,28 +96,28 @@ local function terminal(cmd,answers)
         for ch in a:gmatch(".") do os.queueEvent("char",ch) end
         os.queueEvent("key",keys.enter,false)
     end
-    os.queueEvent("fim")
+    os.queueEvent("end")
     for _=1,200 do if t.dead then break end;proc.step() end
-    check(t.dead,"o comando terminou: "..cmd)
+    check(t.dead,"the command finished: "..cmd)
 end
 local programs=require("lib.programs")
-fs.makeDir("/home/programas")
-site["https://x.test/regwget.lua"]="print('oi')"
+fs.makeDir("/home/programs")
+site["https://x.test/regwget.lua"]="print('hi')"
 terminal("wget https://x.test/regwget.lua",{"n"})
-check(fs.exists("/regwget.lua") and not programs.find("regwget"),"responder nao deixa o arquivo onde o wget pos")
+check(fs.exists("/regwget.lua") and not programs.find("regwget"),"answering no leaves the file where wget put it")
 fs.delete("/regwget.lua")
 terminal("wget https://x.test/regwget.lua",{""})
 local got=programs.find("regwget")
-check(got and not fs.exists("/regwget.lua"),"wget vai para Programas e sai da raiz")
-check(programs.linkOf(got)=="https://x.test/regwget.lua","wget lembra o link para atualizar")
+check(got and not fs.exists("/regwget.lua"),"wget goes to Programs and leaves the root")
+check(programs.linkOf(got)=="https://x.test/regwget.lua","wget remembers the link for updates")
 programs.remove("regwget")
 put("/startup.lua","shell.run('/os/boot.lua')")
-site["https://x.test/instala.lua"]="local h=fs.open('/startup.lua','w') h.write('print(9)') h.close() fs.makeDir('/regjogo') h=fs.open('/regjogo/abre.lua','w') h.write('print(1)') h.close()"
-terminal("wget run https://x.test/instala.lua",{"s","regjogo/abre.lua"})
-check(read("/startup.lua")=="shell.run('/os/boot.lua')","instalador de fora nao fica com o boot do Mosaic")
-check(programs.find("instala-inicio"),"o startup dele vira programa em vez de sumir")
-check(fs.exists("/regjogo/abre.lua") and fs.exists("/home/programas/abre.lnk"),"varios arquivos ficam no lugar e ganham atalho")
-programs.remove("instala-inicio");fs.delete("/regjogo");fs.delete("/home/programas/abre.lnk")
+site["https://x.test/setup.lua"]="local h=fs.open('/startup.lua','w') h.write('print(9)') h.close() fs.makeDir('/reggame') h=fs.open('/reggame/open.lua','w') h.write('print(1)') h.close()"
+terminal("wget run https://x.test/setup.lua",{"y","reggame/open.lua"})
+check(read("/startup.lua")=="shell.run('/os/boot.lua')","an outside installer does not keep the Mosaic boot")
+check(programs.find("setup-startup"),"its startup becomes a program instead of vanishing")
+check(fs.exists("/reggame/open.lua") and fs.exists("/home/programs/open.lnk"),"several files stay in place and get a shortcut")
+programs.remove("setup-startup");fs.delete("/reggame");fs.delete("/home/programs/open.lnk")
 if oldStartup then put("/startup.lua",oldStartup) else fs.delete("/startup.lua") end
 http.get,http.checkURL=realHttp,realCheck
 
@@ -156,18 +130,18 @@ ui.prompt=function(label) prompt=label;return nil end
 os.run(setmetatable({},{__index=_G}),"/os/apps/settings.lua")
 local expected
 for _,name in ipairs(settings.getNames()) do if name:match("^mosaic%.") then expected=name;break end end
-for _,w in ipairs(form.widgets) do if w.text=="&Ver todas" then w.onClick();break end end
-check(prompt==expected..":","configuracao filtrada edita chave certa")
+for _,w in ipairs(form.widgets) do if w.text=="&See all" then w.onClick();break end end
+check(prompt==expected..":","the filtered setting edits the right key")
 form:layout(51,17)
-for _,w in ipairs(form.widgets) do if w.tab=="rede" and w.onChange then check(w.x+w.w-1<=51,"campo de rede cabe na janela") end end
+for _,w in ipairs(form.widgets) do if w.tab=="network" and w.onChange then check(w.x+w.w-1<=51,"the network field fits the window") end end
 ui.menu,ui.prompt=realMenu,realPrompt
 os.run(setmetatable({},{__index=_G}),"/os/apps/help.lua")
 form:layout(51,17)
 for _,w in ipairs(form.widgets) do
-    if w.items and #w.items>0 and w.onActivate then w.onActivate(w,w.items[1]);check(w.visible==false,"guia esconde indice da Ajuda");break end
+    if w.items and #w.items>0 and w.onActivate then w.onActivate(w,w.items[1]);check(w.visible==false,"a guide hides the Help index");break end
 end
 ui.form=realForm
 term.redirect(root);root.clear();root.setCursorPos(1,1)
-print("Regression self-check: "..#results.." ok, 0 falhas")
-put("/regression-result.txt","Regression self-check: "..#results.." ok, 0 falhas")
+print("Regression self-check: "..#results.." ok, 0 failures")
+put("/regression-result.txt","Regression self-check: "..#results.." ok, 0 failures")
 os.shutdown()

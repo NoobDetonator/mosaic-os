@@ -1,25 +1,25 @@
 #!/usr/bin/env node
-// Gera os icones do Mosaic OS em .nfp (um pixel do arquivo = um sub-pixel na tela).
+// Generates the Mosaic OS icons as .nfp (one file pixel = one sub-pixel on screen).
 //
-//   node tools/icons.js                    regera os icones do sistema a partir da arte abaixo
-//   node tools/icons.js --from <pasta>     converte PNG de uma pasta (biblioteca de icones)
+//   node tools/icons.js                    regenerates the system icons from the art below
+//   node tools/icons.js --from <folder>    converts PNGs from a folder (icon library)
 //
-// A arte fica em texto aqui mesmo, de proposito: num icone de 12x12 cada ponto e uma decisao
-// de desenho, e converter automaticamente de um PNG grande sempre borra. O modo --from serve
-// para trazer uma biblioteca inteira de uma vez; depois da para ajustar o que ficou ruim.
+// The art is kept as text right here, on purpose: in a 12x12 icon every dot is a drawing decision,
+// and converting from a large PNG always blurs. The --from mode is for bringing in a whole library
+// at once and touching up what came out badly.
 //
-// Cada caractere e um digito hexadecimal de cor do CC; espaco = transparente.
-// Com a paleta do Mosaic (kernel/palette.lua):
-//   0 branco #FFFFFF   7 cinza escuro #808080   8 cinza claro #C0C0C0   f preto #000000
-//   b azul-marinho #000080   3 azul claro #1084D0   9 teal #008080
-//   1 laranja  4 amarelo  5 verde-limao  d verde  e vermelho  a roxo  c marrom  2 magenta  6 rosa
+// Each character is a hexadecimal CC colour digit; space = transparent. With the Mosaic palette
+// (kernel/palette.lua):
+//   0 white #FFFFFF   7 dark gray #808080   8 light gray #C0C0C0   f black #000000
+//   b navy #000080   3 light blue #1084D0   9 teal #008080
+//   1 orange  4 yellow  5 lime  d green  e red  a purple  c brown  2 magenta  6 pink
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
 const OUT = path.resolve(__dirname, '..', 'os', 'share', 'icons');
 
-// 12 x 12. Cada linha tem que ter exatamente 12 caracteres.
+// 12 x 12. Every row must have exactly 12 characters.
 const ART = {
   folder: [
     '            ',
@@ -133,8 +133,8 @@ const ART = {
     '            ',
     '            ',
   ],
-  // Mestre em cima, barramento, tres nos embaixo: a forma diz "um manda, varios respondem",
-  // que e' exatamente o desenho do cluster (o no empurra, o mestre nao pergunta).
+  // Master on top, a bus, three nodes below: the shape says "one leads, many answer", which is
+  // exactly how the cluster works.
   cluster: [
     '            ',
     '    9999    ',
@@ -149,8 +149,7 @@ const ART = {
     '            ',
     '            ',
   ],
-  // Chassi de maquina visto de frente, com a tela acesa. Voxel a voxel: nesse tamanho cada
-  // ponto e' uma decisao, e rasterizar um desenho maior borra tudo.
+  // A machine chassis seen from the front, with its screen on.
   turtle: [
     '            ',
     '   777777   ',
@@ -403,7 +402,7 @@ const ART = {
     '            ',
     '            ',
   ],
-  // Reserva: app do usuario, ou qualquer um sem icone proprio.
+  // Fallback: a user app, or any app without its own icon.
   app: [
     '            ',
     '  ffffffff  ',
@@ -421,16 +420,16 @@ const ART = {
 };
 
 function checkArt(name, rows) {
-  if (rows.length !== 12) throw new Error(`${name}: ${rows.length} linhas, esperado 12`);
+  if (rows.length !== 12) throw new Error(`${name}: ${rows.length} rows, expected 12`);
   rows.forEach((r, i) => {
-    if (r.length !== 12) throw new Error(`${name}: linha ${i + 1} tem ${r.length} caracteres, esperado 12`);
-    if (!/^[0-9a-f ]*$/.test(r)) throw new Error(`${name}: linha ${i + 1} tem caractere invalido: ${r}`);
+    if (r.length !== 12) throw new Error(`${name}: row ${i + 1} has ${r.length} characters, expected 12`);
+    if (!/^[0-9a-f ]*$/.test(r)) throw new Error(`${name}: row ${i + 1} has an invalid character: ${r}`);
   });
 }
 
 // ---------------------------------------------------------------- PNG -> .nfp
-// Paleta do Mosaic (kernel/palette.lua). Converter contra a paleta padrao do CC daria
-// cores erradas: sete slots diferem.
+// The Mosaic palette (kernel/palette.lua). Converting against the stock CC palette would give wrong
+// colours: seven slots differ.
 const MOSAIC_PALETTE = {
   '0': [0xff, 0xff, 0xff], '1': [0xf2, 0xb2, 0x33], '2': [0xe5, 0x7f, 0xd8], '3': [0x10, 0x84, 0xd0],
   '4': [0xde, 0xde, 0x6c], '5': [0x7f, 0xcc, 0x19], '6': [0xf2, 0xb2, 0xcc], '7': [0x80, 0x80, 0x80],
@@ -441,7 +440,7 @@ const MOSAIC_PALETTE = {
 function nearest(r, g, b) {
   let best = 'f', bestD = Infinity;
   for (const [hex, [pr, pg, pb]] of Object.entries(MOSAIC_PALETTE)) {
-    // Distancia ponderada: o olho pesa mais o verde.
+    // Weighted distance: the eye is most sensitive to green.
     const d = 2 * (r - pr) ** 2 + 4 * (g - pg) ** 2 + 3 * (b - pb) ** 2;
     if (d < bestD) { bestD = d; best = hex; }
   }
@@ -453,7 +452,7 @@ function pngToNfp(file, size) {
   try {
     PNG = require('pngjs').PNG;
   } catch (e) {
-    console.error('Para converter PNG instale a dependencia:  cd tools && npm install pngjs');
+    console.error('To convert PNGs install the dependency:  cd tools && npm install pngjs');
     process.exit(2);
   }
   const img = PNG.sync.read(fs.readFileSync(file));
@@ -461,7 +460,7 @@ function pngToNfp(file, size) {
   for (let y = 0; y < size; y++) {
     let line = '';
     for (let x = 0; x < size; x++) {
-      // Amostra o pixel do centro do bloco correspondente (nearest neighbour).
+      // Samples the pixel at the centre of the matching block (nearest neighbour).
       const sx = Math.min(img.width - 1, Math.floor((x + 0.5) * img.width / size));
       const sy = Math.min(img.height - 1, Math.floor((y + 0.5) * img.height / size));
       const i = (img.width * sy + sx) << 2;
@@ -481,7 +480,7 @@ const fromIdx = args.indexOf('--from');
 if (fromIdx >= 0) {
   const dir = args[fromIdx + 1];
   if (!dir || !fs.existsSync(dir)) {
-    console.error('uso: node tools/icons.js --from <pasta com PNG>');
+    console.error('usage: node tools/icons.js --from <folder with PNGs>');
     process.exit(2);
   }
   const size = parseInt(args[args.indexOf('--size') + 1], 10) || 12;
@@ -492,7 +491,7 @@ if (fromIdx >= 0) {
     fs.writeFileSync(path.join(OUT, name + '.nfp'), pngToNfp(path.join(dir, f), size).join('\n') + '\n');
     n++;
   }
-  console.log(`${n} icone(s) convertidos para ${path.relative(process.cwd(), OUT)} (${size}x${size})`);
+  console.log(`${n} icon(s) converted to ${path.relative(process.cwd(), OUT)} (${size}x${size})`);
   process.exit(0);
 }
 
@@ -502,4 +501,4 @@ for (const [name, rows] of Object.entries(ART)) {
   fs.writeFileSync(path.join(OUT, name + '.nfp'), rows.join('\n') + '\n');
   count++;
 }
-console.log(`${count} icones gravados em ${path.relative(process.cwd(), OUT)} (12x12 sub-pixels = 6x4 celulas)`);
+console.log(`${count} icons written to ${path.relative(process.cwd(), OUT)} (12x12 sub-pixels = 6x4 cells)`);

@@ -1,110 +1,101 @@
--- Rede local entre computadores Mosaic (rednet, via modem com fio ou sem fio).
--- Roda como servico oculto. Responde a pedidos de outros computadores e permite
--- descobrir quem esta na rede. Comandos que mudam algo exigem a senha
--- (mosaic.net.password); sem senha configurada, so respondemos consultas.
+-- Local network between Mosaic computers (rednet, over wired or wireless modems). Runs as a hidden
+-- service. Answers requests from other computers and lets you find who is on the network. Commands
+-- that change something need the password (mosaic.net.password); with no password set, only queries
+-- are answered.
 local log = mosaic.lib("log").open("netd")
 local netx = mosaic.lib("netx")
 local cluster = mosaic.lib("cluster")
 
 local PROTOCOL = netx.PROTOCOL
-local nome = netx.name()
+local myName = netx.name()
 
 local side = netx.open()
 if not side then
-    log:warn("nenhum modem conectado; servico em espera")
+    log:warn("no modem connected; service on standby")
 end
 if side then
-    rednet.host(PROTOCOL, nome)
-    log:info("rede aberta em", side, "como", nome)
+    rednet.host(PROTOCOL, myName)
+    log:info("network open on", side, "as", myName)
 end
 
--- Estado exposto para o app Rede.
+-- State exposed to the Network app.
 local peers = {}
 mosaic.netStatus = function()
-    return { side = side, name = nome, protected = netx.password() ~= nil, peers = peers }
+    return { side = side, name = myName, protected = netx.password() ~= nil, peers = peers }
 end
 
--- Procura outros computadores Mosaic: UMA transmissao e um prazo so' para todo mundo
--- responder, em vez de um `lookup` seguido de uma pergunta por vizinho.
-mosaic.netScan = function(prazo)
+-- Looks for other Mosaic computers: ONE broadcast and a single timeout for everyone to answer.
+mosaic.netScan = function(timeout)
     if not side then return {} end
-    peers = netx.peers(prazo)
+    peers = netx.peers(timeout)
     return peers
 end
 
 -- ---------------------------------------------------------------- cluster
+-- ONE daemon, not two. `rednet_message` reaches every process, so a second service listening to the
+-- same protocol would answer the same request twice.
 --
--- UM daemon, nao dois. O `rednet_message` chega por difusao para todos os processos, entao
--- um segundo servico ouvindo o mesmo protocolo responderia o mesmo pedido duas vezes.
---
--- O no EMPURRA e o mestre nao pergunta. E' consequencia direta do chunk descarregado: no
--- que sai do ar nao avisa e nao pausa, ele simplesmente para; quando volta, volta batendo
--- ponto sozinho, e ninguem precisa ter percebido a ausencia.
-local tabela = cluster.isMestre() and cluster.carrega() or cluster.tabela()
-local mudouTabela = false
+-- The node PUSHES and the master does not ask: a node in an unloaded chunk does not warn and does
+-- not pause, it just stops; when it comes back it checks in by itself.
+local roster = cluster.isMaster() and cluster.load() or cluster.roster()
+local rosterChanged = false
 
--- A frota, para o app do cluster desenhar. Calculada na hora, nunca guardada: "quem esta no
--- ar" depende do relogio, e um valor guardado envelhece calado.
+-- The fleet, for the cluster app to draw. Computed on the spot, never stored: "who is online"
+-- depends on the clock.
 mosaic.clusterNodes = function()
-    local agora = os.epoch("utc")
-    return tabela:lista(agora), cluster.role()
+    local now = os.epoch("utc")
+    return roster:list(now), cluster.role()
 end
 
--- Tirar da lista a mao. So' serve para no que nao volta mais: a tabela vai para disco, entao
--- um computador quebrado ficaria de lembrete vermelho para sempre. Quem voltar a bater ponto
--- reaparece sozinho - esquecer nao e' banir.
+-- Removes from the list by hand. Only for a node that is never coming back; one that checks in
+-- again reappears by itself.
 mosaic.clusterForget = function(id)
-    local tinha = tabela:esquece(id)
-    if tinha then
-        pcall(tabela.salva, tabela)
-        log:info("no", id, "removido da lista a mao")
+    local had = roster:forget(id)
+    if had then
+        pcall(roster.save, roster)
+        log:info("node", id, "removed from the list by hand")
     end
-    return tinha
+    return had
 end
 
-local function anota(id, batida)
-    local agora = os.epoch("utc")
-    local antes = tabela.nos[id]
-    local eraNoAr = antes and tabela:noAr(antes, agora) or false
-    local _, novo = tabela:registra(id, batida, agora)
-    -- Grava em disco so' quando a FROTA muda, nao a cada batida: combustivel e tempo de
-    -- atividade mudam toda vez, e escrever no disco a cada cinco segundos por no seria
-    -- desgaste sem serventia. O que precisa sobreviver a um reinicio e' quem existe.
-    if novo or not eraNoAr then mudouTabela = true end
+local function jot(id, heartbeat)
+    local now = os.epoch("utc")
+    local before = roster.nodes[id]
+    local wasOnline = before and roster:online(before, now) or false
+    local _, fresh = roster:register(id, heartbeat, now)
+    -- Writes to disk only when the FLEET changes, not on each heartbeat: fuel and uptime change
+    -- every time, and what must survive a restart is who exists.
+    if fresh or not wasOnline then rosterChanged = true end
 end
 
--- A batida NAO pede senha quando o mestre nao tem uma: assim um no novo aparece na lista
--- sem configurar nada. Se o mestre tiver senha, a batida passa a exigi-la como qualquer
--- outro pedido — e ai ninguem enche a lista de no inventado.
-local function recebeBatida(msg, from)
-    -- Com senha configurada a batida precisa estar assinada como qualquer outro pedido:
-    -- senao qualquer computador enche a lista da frota de no inventado. Sem senha, entra -
-    -- e' o que deixa um no novo aparecer sem configurar nada.
+-- A heartbeat needs NO password when the master has none: a new node shows up in the list with
+-- nothing configured. If the master has one, the heartbeat needs it like any other request.
+local function receiveHeartbeat(msg, from)
+    -- With a password set, the heartbeat must be signed like any other request: otherwise any
+    -- computer could fill the fleet with made-up nodes.
     if netx.password() then
-        local ok, err = netx.confere(msg, from)
+        local ok, err = netx.verify(msg, from)
         if not ok then return nil, err end
     end
-    anota(from, msg.node or {})
+    jot(from, msg.node or {})
     return { ok = true }
 end
 
--- A senha e' lida AGORA, a cada pedido, e nao guardada numa variavel no comeco do servico.
--- Antes ela vinha de um `settings.get` no topo do arquivo: trocar a senha em Configuracoes
--- nao valia nada ate' reiniciar o computador, e nenhuma tela dizia isso.
-local function autorizado(msg, from)
-    return netx.confere(msg, from)
+-- The password is read NOW, on each request, so a change in Settings holds without a restart.
+local function allowed(msg, from)
+    return netx.verify(msg, from)
 end
 
 local handlers = {}
 
 function handlers.ping()
-    return { name = nome, id = os.getComputerID(), label = os.getComputerLabel(),
+    return { name = myName, id = os.getComputerID(), label = os.getComputerLabel(),
         os = mosaic.version.name .. " " .. mosaic.version.version, uptime = os.clock() }
 end
 
 function handlers.info()
     local hal = mosaic.lib("hal")
-    return { name = nome, id = os.getComputerID(), free = fs.getFreeSpace("/"),
+    return { name = myName, id = os.getComputerID(), free = fs.getFreeSpace("/"),
         peripherals = hal.list(), procs = #mosaic.list(), day = os.day(), time = os.time() }
 end
 
@@ -114,7 +105,7 @@ function handlers.chat(msg, from)
 end
 
 function handlers.exec(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
     local env = setmetatable({}, { __index = _G })
     local buffer = {}
@@ -124,7 +115,7 @@ function handlers.exec(msg, from)
         buffer[#buffer + 1] = table.concat(parts, "\t")
     end
     local fn, lerr = load(msg.code or "", "=rednet", "t", env)
-    if not fn then return nil, "erro de sintaxe: " .. tostring(lerr) end
+    if not fn then return nil, "syntax error: " .. tostring(lerr) end
     local res = table.pack(pcall(fn))
     if not res[1] then return nil, tostring(res[2]) end
     local values = {}
@@ -133,9 +124,9 @@ function handlers.exec(msg, from)
 end
 
 function handlers.launch(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
-    if not fs.exists(msg.path) then return nil, "arquivo nao encontrado" end
+    if not fs.exists(msg.path) then return nil, "file not found" end
     return { pid = mosaic.launch(msg.path) }
 end
 
@@ -145,87 +136,81 @@ function handlers.notify(msg)
 end
 
 function handlers.sendFile(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
-    local path = msg.path or ("/home/recebido_" .. os.epoch("utc") .. ".txt")
+    local path = msg.path or ("/home/received_" .. os.epoch("utc") .. ".txt")
     local dir = fs.getDir(path)
     if dir ~= "" and not fs.exists(dir) then fs.makeDir(dir) end
     local h = fs.open(path, "w")
-    if not h then return nil, "nao consegui escrever" end
+    if not h then return nil, "could not write" end
     h.write(msg.content or "")
     h.close()
-    -- `quiet` para atualizacao de frota: 95 arquivos sao 95 avisos empilhados na tela do no,
-    -- e quem esta atualizando ja ve o progresso do lado do mestre.
-    if not msg.quiet then mosaic.notify("Arquivo recebido: " .. path, 6) end
+    -- `quiet` for fleet updates: dozens of files would be dozens of notices on the node's screen.
+    if not msg.quiet then mosaic.notify("File received: " .. path, 6) end
     return { path = path, size = #(msg.content or "") }
 end
 
 function handlers.getFile(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
     local h = fs.open(msg.path, "r")
-    if not h then return nil, "nao consegui ler " .. tostring(msg.path) end
+    if not h then return nil, "could not read " .. tostring(msg.path) end
     local content = h.readAll()
     h.close()
     return { path = msg.path, content = content }
 end
 
 function handlers.beat(msg, from)
-    if not cluster.isMestre() then return nil, "este computador nao e' o mestre" end
-    return recebeBatida(msg, from)
+    if not cluster.isMaster() then return nil, "this computer is not the master" end
+    return receiveHeartbeat(msg, from)
 end
 
--- Quem sou eu no cluster. Serve para o app perguntar a um no sem depender do mestre.
+-- Who am I in the cluster. Lets the app ask a node without going through the master.
 function handlers.whoami()
-    return { role = cluster.role(), group = cluster.group(), node = cluster.batida() }
+    return { role = cluster.role(), group = cluster.group(), node = cluster.heartbeat() }
 end
 
--- Apagar arquivo do sistema, a pedido do mestre. Pede senha, ao contrario do inventario:
--- ler hash nao muda nada, apagar muda.
+-- Deletes a system file at the master's request. Needs the password, unlike the inventory: reading
+-- a hash changes nothing, deleting does.
 --
--- Quem decide o que PODE ser apagado e' o `cluster.podeApagar`, e nao este handler: a regra
--- e' de lista de permissao (so' dentro de /os, nunca /os/var, nunca o boot) e mora num lugar
--- onde o self-check consegue cobrar cada caso, inclusive fuga por "..".
+-- `cluster.canDelete` decides what MAY be deleted, not this handler: it is an allow list, in a
+-- place where the self-check can test every case.
 function handlers.deleteFile(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
-    local caminho = cluster.podeApagar(msg.path)
-    if not caminho then return nil, "caminho nao pode ser apagado: " .. tostring(msg.path) end
-    if not fs.exists(caminho) then return { path = caminho, jaFoi = true } end
-    if fs.isDir(caminho) then return nil, "isto e' uma pasta: " .. caminho end
-    local okDel, errDel = pcall(fs.delete, caminho)
+    local target = cluster.canDelete(msg.path)
+    if not target then return nil, "this path cannot be deleted: " .. tostring(msg.path) end
+    if not fs.exists(target) then return { path = target, alreadyDone = true } end
+    if fs.isDir(target) then return nil, "this is a folder: " .. target end
+    local okDel, errDel = pcall(fs.delete, target)
     if not okDel then return nil, tostring(errDel) end
-    log:info("apagado a pedido de", from, caminho)
-    return { path = caminho }
+    log:info("deleted at the request of", from, target)
+    return { path = target }
 end
 
--- O sistema deste computador, arquivo por arquivo, com sha1. E' consulta e nao pede senha:
--- hash de codigo aberto nao e' segredo, e exigir senha impediria atualizar uma frota que
--- ainda nao tem senha configurada.
+-- This computer's system, file by file, with sha1. A query, so no password: hashes of open code are
+-- no secret, and requiring one would block updating a fleet that has none yet.
 --
--- Custa ~1,8 s de CPU (medido: 341 KB/s para 605 KB). Fica abaixo dos 7 s do CC com folga de
--- quatro vezes, mas segura o netd nesse tempo - por isso e' sob demanda, nunca periodico.
+-- It keeps netd busy for up to ~2 s of CPU, which is why it runs on demand and never periodically.
 function handlers.inventory()
-    local arquivos, n, bytes = cluster.inventario()
+    local files, n, bytes = cluster.inventory()
     return { version = mosaic.version and mosaic.version.version or "?",
-        files = arquivos, count = n, bytes = bytes }
+        files = files, count = n, bytes = bytes }
 end
 
 function handlers.shutdown(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
     os.queueEvent("netd_shutdown")
     return { ok = true }
 end
 
--- Reiniciar existe porque `mosaic.lib` guarda modulo em cache: mandar um arquivo novo para o
--- no nao muda nada ate' ele bootar. Sem isto, espalhar software exigiria alguem ir ate' o
--- computador no mundo e apertar o botao.
+-- Restarting exists because `mosaic.lib` caches modules: a new file on the node changes nothing
+-- until it boots.
 --
--- O evento sai na fila em vez de reiniciar aqui pelo mesmo motivo do shutdown: a resposta
--- precisa sair ANTES, senao quem pediu fica esperando um prazo inteiro por nada.
+-- The event goes to the queue instead of restarting here because the answer must go out FIRST.
 function handlers.reboot(msg, from)
-    local ok, err = autorizado(msg, from)
+    local ok, err = allowed(msg, from)
     if not ok then return nil, err end
     os.queueEvent("netd_reboot")
     return { ok = true }
@@ -233,39 +218,35 @@ end
 
 -- ---------------------------------------------------------------- loop
 
--- A batida sai por transmissao quando nao ha mestre configurado, e direto quando ha. Assim
--- um no funciona sem configurar nada, e quem quiser cravar o mestre, crava.
-local function bate()
+-- The heartbeat goes out by broadcast when no master is set, and directly when one is.
+local function beat()
     if not side then return end
-    -- Sem mexer no id depois de assinar: o id entra na assinatura, e troca-lo aqui faria
-    -- toda batida chegar com assinatura invalida.
-    local corpo = netx.assina({ type = "beat", node = cluster.batida() })
-    if cluster.isMestre() then
-        -- O mestre tambem entra na propria lista: sem isso ele nao aparece no painel dele
-        -- mesmo, e quem olha a tela fica sem saber onde esta.
-        anota(os.getComputerID(), corpo.node)
+    -- Never touch the id after signing: it is part of the signature.
+    local body = netx.sign({ type = "beat", node = cluster.heartbeat() })
+    if cluster.isMaster() then
+        -- The master also joins its own list, or it would not show in its own panel.
+        jot(os.getComputerID(), body.node)
     end
-    local alvo = cluster.masterId()
-    if alvo then rednet.send(alvo, corpo, PROTOCOL)
-    elseif not cluster.isMestre() then rednet.broadcast(corpo, PROTOCOL) end
+    local target = cluster.masterId()
+    if target then rednet.send(target, body, PROTOCOL)
+    elseif not cluster.isMaster() then rednet.broadcast(body, PROTOCOL) end
 end
 
-local batidaTimer = os.startTimer(cluster.INTERVALO)
-bate()
+local heartbeatTimer = os.startTimer(cluster.INTERVAL)
+beat()
 
 while true do
     local ev = table.pack(os.pullEventRaw())
     local name = ev[1]
 
-    -- Nome trocado em Configuracoes vale sem reiniciar: reanuncia com o nome novo.
-    -- `settings.get` e' consulta a uma tabela, entao conferir a cada evento nao custa nada.
+    -- A name changed in Settings holds without a restart: announce again with the new name.
     if side then
-        local atual = netx.name()
-        if atual ~= nome then
+        local current = netx.name()
+        if current ~= myName then
             pcall(rednet.unhost, PROTOCOL)
-            nome = atual
-            rednet.host(PROTOCOL, nome)
-            log:info("renomeado para", nome)
+            myName = current
+            rednet.host(PROTOCOL, myName)
+            log:info("renamed to", myName)
         end
     end
 
@@ -283,37 +264,32 @@ while true do
                     rednet.send(from, { id = msg.id, ok = true, result = result }, PROTOCOL)
                 end
             else
-                -- Tipo que este computador nao conhece: RESPONDE dizendo isso, em vez de
-                -- ficar calado. Calado, quem perguntou espera o prazo inteiro e recebe "nao
-                -- respondeu a tempo" - que faz pensar em rede, chunk descarregado ou modem,
-                -- quando na verdade e' so' um Mosaic mais velho do outro lado.
-                --
-                -- Custou uma hora de caca: o mestre pedia `inventory` a um no que ainda nao
-                -- tinha esse handler, e a unica pista era um tempo esgotado.
+                -- A type this computer does not know: ANSWER saying so instead of staying silent.
+                -- Silence makes the caller wait the whole timeout and suspect the network, when it
+                -- is just an older Mosaic.
                 rednet.send(from, { id = msg.id, ok = false,
-                    error = "este computador nao conhece '" .. tostring(msg.type)
-                        .. "' (Mosaic mais antigo?)" }, PROTOCOL)
+                    error = "this computer does not know '" .. tostring(msg.type)
+                        .. "' (older Mosaic?)" }, PROTOCOL)
             end
         end
 
     elseif name == "peripheral" or name == "peripheral_detach" then
-        -- Chamar netx.open() SEMPRE. Antes so' reabria quando o modem conhecido tinha
-        -- sumido, entao grudar um segundo modem com o primeiro ainda aberto nao passava por
-        -- aqui: o modem novo ficava fechado e metade da rede invisivel, sem erro nenhum.
-        -- netx.open() abre todos e ignora os que ja estao abertos, entao repetir nao custa.
-        local antes = side
+        -- ALWAYS call netx.open(). Reopening only when the known modem was gone meant that
+        -- attaching a second modem left it closed and half the network invisible. netx.open() skips
+        -- the ones already open.
+        local before = side
         side = netx.open()
-        if side and not antes then
-            rednet.host(PROTOCOL, nome)
-            log:info("modem reconectado em", side)
+        if side and not before then
+            rednet.host(PROTOCOL, myName)
+            log:info("modem reconnected on", side)
         end
 
-    elseif name == "timer" and ev[2] == batidaTimer then
-        batidaTimer = os.startTimer(cluster.INTERVALO)
-        pcall(bate)
-        if mudouTabela and cluster.isMestre() then
-            mudouTabela = false
-            pcall(function() tabela:salva() end)
+    elseif name == "timer" and ev[2] == heartbeatTimer then
+        heartbeatTimer = os.startTimer(cluster.INTERVAL)
+        pcall(beat)
+        if rosterChanged and cluster.isMaster() then
+            rosterChanged = false
+            pcall(function() roster:save() end)
         end
 
     elseif name == "netd_shutdown" then
@@ -323,6 +299,6 @@ while true do
         os.reboot()
 
     elseif name == "terminate" then
-        -- servico nao morre por Ctrl+T
+        -- a service does not die on Ctrl+T
     end
 end

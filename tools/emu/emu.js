@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Emulador headless minimo de um computador CC:Tweaked (fengari = Lua em JS) para testar o Mosaic OS.
-// NAO e' um emulador completo: term/window/fs/os/settings/textutils sao reimplementados em tools/emu/bios.lua.
-// Uso: node emu.js [--script /caminho/no/computador.lua] [--width 51] [--height 19] [--show] [--max-events N] [--pocket]
+// Minimal headless emulator of a CC:Tweaked computer (fengari = Lua in JS) to test Mosaic OS. NOT a
+// complete emulator: term/window/fs/os/settings/textutils are reimplemented in tools/emu/bios.lua.
+// Usage: node emu.js [--script /path/on/the/computer.lua] [--width 51] [--height 19] [--show]
+// [--max-events N] [--pocket]
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -24,7 +25,7 @@ const opts = {
   pocket: args.includes('--pocket'),
 };
 
-// Sandbox limpo a cada execucao; /os aponta para o codigo real, /os/var para o sandbox.
+// Clean sandbox on every run; /os points to the real code, /os/var to the sandbox.
 fs.rmSync(SANDBOX, { recursive: true, force: true });
 fs.mkdirSync(path.join(SANDBOX, 'os_var'), { recursive: true });
 fs.copyFileSync(path.join(ROOT, 'startup.lua'), path.join(SANDBOX, 'startup.lua'));
@@ -58,10 +59,11 @@ function real(p) {
 const L0 = lauxlib.luaL_newstate();
 lualib.luaL_openlibs(L0);
 
-// ATENCAO: funcoes JS recebem o estado da *thread* que chamou (coroutines); nunca usar L0 dentro delas.
+// NOTE: JS functions receive the state of the calling *thread* (coroutines); never use L0 inside
+// them.
 const S = (s) => to_luastring(String(s));
-// latin1, nao utf8: os caracteres teletext do CC (128..159) sao bytes crus e o
-// to_jsstring do fengari rejeita como utf8 invalido.
+// latin1, not utf8: CC teletext characters (128..159) are raw bytes and fengari's to_jsstring
+// rejects them as invalid utf8.
 const arg = (L, i) => {
   if (lua.lua_isnoneornil(L, i)) return null;
   return Buffer.from(lua.lua_tostring(L, i)).toString('latin1');
@@ -76,7 +78,7 @@ lua.lua_newtable(L0);
 reg('read', (L) => {
   const { real: r } = real(arg(L, 1));
   try {
-    lua.lua_pushstring(L, new Uint8Array(fs.readFileSync(r)));   // bytes crus
+    lua.lua_pushstring(L, new Uint8Array(fs.readFileSync(r)));   // raw bytes
     return 1;
   } catch (e) { return 0; }
 });
@@ -119,7 +121,7 @@ reg('size', (L) => {
   lua.lua_pushinteger(L, fs.existsSync(r) ? fs.statSync(r).size : 0);
   return 1;
 });
-// fs.writeSync: process.stdout.write seguido de process.exit() perde a saida quando stdout e um pipe.
+// fs.writeSync: process.stdout.write followed by process.exit() loses output when stdout is a pipe.
 const out = (fd, s) => { try { fs.writeSync(fd, String(s) + '\n'); } catch (e) { /* EPIPE */ } };
 reg('print', (L) => { out(1, arg(L, 1)); return 0; });
 reg('stderr', (L) => { out(2, arg(L, 1)); return 0; });
@@ -131,7 +133,7 @@ reg('date', (L) => {
   const map = {
     '%Y': t.getFullYear(), '%m': p(t.getMonth() + 1), '%d': p(t.getDate()), '%H': p(t.getHours()),
     '%M': p(t.getMinutes()), '%S': p(t.getSeconds()), '%c': t.toString(),
-    '%A': t.toLocaleDateString('pt-BR', { weekday: 'long' }), '%B': t.toLocaleDateString('pt-BR', { month: 'long' }), '%%': '%',
+    '%A': t.toLocaleDateString('en-GB', { weekday: 'long' }), '%B': t.toLocaleDateString('en-GB', { month: 'long' }), '%%': '%',
   };
   pushString(L, fmt.replace(/%[a-zA-Z%]/g, (m) => (m in map ? map[m] : m)));
   return 1;
@@ -158,6 +160,6 @@ if (lauxlib.luaL_loadbuffer(L0, new Uint8Array(bios), bios.length, S('=bios.lua'
   process.exit(2);
 }
 if (lua.lua_pcall(L0, 0, 0, 0) !== lua.LUA_OK) {
-  console.error('bios.lua erro: ' + to_jsstring(lua.lua_tostring(L0, -1)));
+  console.error('bios.lua error: ' + to_jsstring(lua.lua_tostring(L0, -1)));
   process.exit(2);
 }

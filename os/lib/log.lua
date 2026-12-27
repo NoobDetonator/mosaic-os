@@ -1,4 +1,4 @@
--- Log em arquivo com rotacao simples. `local log = mosaic.lib("log").open("meuapp")`
+-- File log with simple rotation. `local log = mosaic.lib("log").open("myapp")`
 local log = {}
 local DIR = "/os/var/log"
 local MAX = 16 * 1024
@@ -25,8 +25,8 @@ function Logger:write(level, ...)
 end
 
 function Logger:info(...) return self:write("info", ...) end
-function Logger:warn(...) return self:write("aviso", ...) end
-function Logger:error(...) return self:write("erro", ...) end
+function Logger:warn(...) return self:write("notice", ...) end
+function Logger:error(...) return self:write("error", ...) end
 function Logger:debug(...) if self.verbose then return self:write("debug", ...) end end
 function Logger:clear() if fs.exists(self.path) then fs.delete(self.path) end end
 function Logger:tail(n)

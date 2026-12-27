@@ -1,4 +1,4 @@
--- Relogio: hora do jogo, hora real, dia e tempo ligado. Tambem serve de alarme.
+-- Clock: game time, real time, day and uptime. Also works as an alarm.
 local ui = mosaic.ui
 local theme = mosaic.theme
 local strutil = mosaic.lib("strutil")
@@ -13,37 +13,37 @@ f.onDraw = function(_, t)
     local day = os.day()
     t.setTextColor(theme.appFg)
     local function center(y, s, color)
-        if y >= bar.y then return end      -- janela baixa: a linha passaria por tras dos botoes
+        if y >= bar.y then return end      -- low window: the line would run behind the buttons
         t.setTextColor(color or theme.appFg)
         t.setCursorPos(math.max(1, math.floor((w - #s) / 2) + 1), y)
         t.write(s)
     end
-    center(2, "Hora do jogo", theme.mutedFg)
+    center(2, "Game time", theme.mutedFg)
     center(3, game, theme.accent)
-    center(5, "Hora real", theme.mutedFg)
+    center(5, "Real time", theme.mutedFg)
     center(6, real)
-    center(8, "Dia " .. day .. "  |  ligado ha " .. strutil.duration(os.clock()), theme.mutedFg)
+    center(8, "Day " .. day .. "  |  on for " .. strutil.duration(os.clock()), theme.mutedFg)
     if alarmAt then
-        center(9, "Alarme as " .. textutils.formatTime(alarmAt, true), theme.errorBg)
+        center(9, "Alarm at " .. textutils.formatTime(alarmAt, true), theme.errorBg)
     end
 end
 
-local function marcar()
-    local s = ui.prompt("Hora do jogo (0-24, ex 6 = amanhecer):", "6", "Alarme")
+local function tick()
+    local s = ui.prompt("Game time (0-24, e.g. 6 = sunrise):", "6", "Alarm")
     local n = tonumber(s)
     if n and n >= 0 and n < 24 then
         if alarmId then os.cancelAlarm(alarmId) end
         alarmAt = n
         alarmId = os.setAlarm(n)
-        mosaic.notify("Alarme marcado para " .. textutils.formatTime(n, true))
+        mosaic.notify("Alarm set for " .. textutils.formatTime(n, true))
     elseif s then
-        ui.msgbox("Digite um numero entre 0 e 24.", "Ops")
+        ui.msgbox("Type a number between 0 and 24.", "Oops")
     end
     f.dirty = true
 end
 bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Alarme", onClick = marcar },
-    { text = "&Desmarcar", alt = true, onClick = function()
+    { text = "&Alarm", onClick = tick },
+    { text = "&Clear", alt = true, onClick = function()
         if alarmId then os.cancelAlarm(alarmId) alarmId, alarmAt = nil, nil end
         f.dirty = true
     end },
@@ -57,7 +57,7 @@ f.onEvent = function(_, ev, id)
         return true
     elseif ev == "alarm" and id == alarmId then
         alarmId, alarmAt = nil, nil
-        mosaic.notify("Alarme! " .. textutils.formatTime(os.time(), true), 10)
+        mosaic.notify("Alarm! " .. textutils.formatTime(os.time(), true), 10)
         local speaker = peripheral.find("speaker")
         if speaker then pcall(speaker.playNote, "bell", 3, 12) end
         f.dirty = true

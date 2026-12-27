@@ -1,1 +1,1 @@
-print("oi do script")
+print("hello from the script")

@@ -1,32 +1,33 @@
--- Programas de quem usa o computador: ler, instalar, atualizar e remover.
+-- The user's programs: read, install, update and remove.
 --
--- Moram em /apps, FORA do /os: atualizar ou reinstalar o sistema nao encosta neles. Um programa
--- e' um arquivo (/apps/x.lua) ou, quando traz mais coisa junto, uma pasta (/apps/x/x.lua + resto).
+-- They live in /apps, OUTSIDE /os: updating or reinstalling the system never touches them. A
+-- program is one file (/apps/x.lua) or, when it brings more along, a folder (/apps/x/x.lua + the
+-- rest).
 --
--- Quem ele e' vem escrito no comeco do proprio arquivo, em comentarios. Tudo e' opcional:
+-- What it is comes written at the top of the file itself, in comments. Everything is optional:
 --
---   -- @name    Fazenda                        nome no menu e na janela
+--   -- @name    Farm                           name in the menu and window
 --   -- @version 1.2
---   -- @author  Fulano
---   -- @about   Liga e desliga as plantacoes
---   -- @window  40x14                          tamanho da janela
---   -- @icon    fazenda.nfp                    arquivo 12x12 do programa, ou o nome de um do sistema
---   -- @files   fazenda.nfp, lib/rega.lua      o que mais baixar, a partir da pasta do link
---   -- @link    https://.../fazenda.lua        de onde atualizar
+--   -- @author  Someone
+--   -- @about   Turns the crops on and off
+--   -- @window  40x14                          window size
+--   -- @icon    farm.nfp                       a 12x12 file of the program, or a system icon name
+--   -- @files   farm.nfp, lib/water.lua        what else to download, relative to the link's folder
+--   -- @link    https://.../farm.lua           where to update from
 --
--- Falha esperada (link errado, disco cheio) volta como `nil, motivo`; nada aqui levanta erro.
+-- An expected failure (wrong link, full disk) comes back as `nil, reason`; nothing here raises.
 local fsx = require("lib.fsx")
 local httpx = require("lib.httpx")
 local icons = require("lib.icons")
 
 local programs = {}
 programs.DIR = "/apps"
-programs.LINKS = "/apps/links.json"      -- { [id] = link }: de onde cada um foi instalado
+programs.LINKS = "/apps/links.json"      -- { [id] = link }: where each one was installed from
 
--- Arquivos da raiz que sao do computador, nao programas soltos.
+-- Root files that belong to the computer, not loose programs.
 local SYSTEM = { ["startup"] = true, ["startup.lua"] = true, ["startup.old.lua"] = true, ["install.lua"] = true }
 
--- ---------------------------------------------------------------- cabecalho
+-- ---------------------------------------------------------------- header
 function programs.meta(source)
     local meta = { files = {} }
     for line in (source .. "\n"):gmatch("(.-)\r?\n") do
@@ -50,8 +51,9 @@ end
 
 local function baseName(name) return (fs.getName(name):gsub("%.[lL][uU][aA]$", "")) end
 
--- ---------------------------------------------------------------- o que esta instalado
--- O registry pergunta a lista a cada icone que abre: o cabecalho so' e' relido se o arquivo mudou.
+-- ---------------------------------------------------------------- what is installed
+-- The registry asks for the list for every icon it opens: the header is only read again if the file
+-- changed.
 local seen = {}
 local function metaOf(path)
     local a = fs.attributes(path)
@@ -87,31 +89,31 @@ function programs.list()
     return out
 end
 
--- De onde este programa se atualiza: o link que a pessoa usou ganha do que o autor escreveu.
+-- Where this program updates from: the link the person used beats the one the author wrote.
 function programs.linkOf(p)
     return (fsx.readJSON(programs.LINKS, {}) or {})[p.id] or p.meta.link
 end
 
--- ---------------------------------------------------------------- link colado
--- Aceita o link puro ou o comando inteiro que o autor publicou ("wget run https://...").
--- Devolve { url, name, run }: `run` quer dizer que o comando executa em vez de guardar.
+-- ---------------------------------------------------------------- pasted link
+-- Takes the bare link or the whole command the author published ("wget run https://..."). Returns {
+-- url, name, run }: `run` means the command runs instead of saving.
 function programs.parseLink(text)
     local words = {}
     for word in tostring(text or ""):gmatch("%S+") do
         words[#words + 1] = (word:gsub("^[\"']", ""):gsub("[\"']$", ""))
     end
     local cmd, at, run = words[1], 1, false
-    if cmd == "wget" or cmd == "pastebin" or cmd == "instalar" then
+    if cmd == "wget" or cmd == "pastebin" or cmd == "install" then
         at = 2
         if words[2] == "run" then at, run = 3, true
         elseif cmd == "pastebin" and words[2] == "get" then at = 3 end
     end
     local url = words[at]
-    if not url then return nil, "Cole o link do programa primeiro." end
+    if not url then return nil, "Paste the program link first." end
     if cmd == "pastebin" and not url:find("/", 1, true) then url = "https://pastebin.com/raw/" .. url end
     if not url:find("://", 1, true) and url:match("^[%w%-]+%.[%w%-%.]+/") then url = "https://" .. url end
-    if not url:match("^https?://[^/]+/.") then return nil, "Isso nao parece um link: " .. url end
-    -- Pagina de site vira o endereco do arquivo: e' o link que a pessoa copia do navegador.
+    if not url:match("^https?://[^/]+/.") then return nil, "That does not look like a link: " .. url end
+    -- A site page becomes the file address: that is the link people copy from the browser.
     url = url:gsub("^https?://pastebin%.com/(%w+)$", "https://pastebin.com/raw/%1")
         :gsub("^https?://github%.com/([^/]+/[^/]+)/blob/", "https://raw.githubusercontent.com/%1/")
         :gsub("^(https?://gist%.github%.com/[^/]+/%w+)$", "%1/raw")
@@ -120,20 +122,20 @@ end
 
 local function fetch(url)
     local body, code = httpx.get(url, nil, true)
-    if not body then return nil, "Nao baixou (" .. tostring(code) .. "): " .. url end
+    if not body then return nil, "Download failed (" .. tostring(code) .. "): " .. url end
     return body
 end
 
--- Baixa o arquivo principal. Devolve { name, data }.
+-- Downloads the main file. Returns { name, data }.
 function programs.download(link)
     local data, err = fetch(link.url)
     if not data then return nil, err end
     return { name = link.name or link.url:gsub("[?#].*$", ""):match("([^/]+)/*$"), data = data }
 end
 
--- ---------------------------------------------------------------- arquivos soltos e arrastados
--- Dos arquivos que chegaram juntos, quais abrem um programa. Mais de um sem @name e' ambiguo:
--- podem ser varios programas ou um so' com bibliotecas, e quem sabe e' a pessoa (`sure` = false).
+-- ---------------------------------------------------------------- loose and dragged files
+-- Of the files that arrived together, which ones open a program. More than one without @name is
+-- ambiguous: several programs, or one with libraries; the person knows (`sure` = false).
 function programs.mains(files)
     local named, lua = {}, {}
     for _, f in ipairs(files) do
@@ -146,7 +148,7 @@ function programs.mains(files)
     return lua, #lua <= 1
 end
 
--- Le os arquivos de um evento file_transfer (CC:T 1.101+).
+-- Reads the files of a file_transfer event (CC:T 1.101+).
 function programs.readDrop(transfer)
     local out = {}
     for _, f in ipairs(transfer.getFiles()) do
@@ -156,7 +158,7 @@ function programs.readDrop(transfer)
     return out
 end
 
--- Programas largados numa pasta (a raiz, quase sempre) por wget, pastebin ou edit.
+-- Programs left in a folder (usually the root) by wget, pastebin or edit.
 function programs.loose(dir)
     local out = {}
     for _, name in ipairs(fs.list(dir or "/")) do
@@ -172,20 +174,20 @@ function programs.loose(dir)
     return out
 end
 
--- ---------------------------------------------------------------- instalar
--- Confere tudo ANTES de gravar: o arquivo e' Lua, os extras existem, cabe no disco.
---   main   = { name, data }          link = de onde veio, ou nil
---   extras = lista de { name, data } que chegaram junto (arrastar); todos entram no programa
--- Devolve um plano para o programs.install, ou nil e o motivo.
+-- ---------------------------------------------------------------- installing
+-- Checks everything BEFORE writing: the file is Lua, the extras exist, it fits the disk.
+--   main   = { name, data }          link = where it came from, or nil
+--   extras = list of { name, data } that arrived along (drag); all go into the program
+-- Returns a plan for programs.install, or nil and the reason.
 function programs.prepare(main, link, extras)
     if main.data:match("^%s*<[!%a]") then
-        return nil, "Esse link abre uma pagina, nao o arquivo. No GitHub, use o botao Raw."
+        return nil, "This link opens a page, not the file. On GitHub, use the Raw button."
     end
     local fn, err = load(main.data, "=" .. main.name, "t", {})
-    if not fn then return nil, "Nao e um programa Lua: " .. tostring(err) end
+    if not fn then return nil, "Not a Lua program: " .. tostring(err) end
     local meta = programs.meta(main.data)
     local id = slug(meta.name or baseName(main.name))
-    if id == "" then id = "programa" end
+    if id == "" then id = "program" end
     local plan = { id = id, name = meta.name or id, meta = meta, link = link, files = {},
         old = programs.find(id), bytes = 0 }
 
@@ -204,12 +206,12 @@ function programs.prepare(main, link, extras)
         plan.files[1] = { path = plan.dir .. "/" .. id .. ".lua", data = main.data }
         local base = (link or meta.link or ""):gsub("[?#].*$", ""):match("^(https?://.+/)[^/]*$")
         for _, rel in ipairs(names) do
-            -- O nome vem de fora: so' caminho simples, dentro da pasta do programa.
+            -- The name comes from outside: only a simple path, inside the program's folder.
             if not rel:match("^[%w%._%-/]+$") or fs.combine(rel, "") ~= rel or rel:find("..", 1, true) then
-                return nil, "Nome de arquivo invalido: " .. rel .. ". Use so letras, numeros, ponto e traco."
+                return nil, "Invalid file name: " .. rel .. ". Use only letters, numbers, dots and dashes."
             end
             local data = came[fs.getName(rel):lower()]
-            if not data and not base then return nil, "Falta o arquivo " .. rel .. ". Arraste todos juntos." end
+            if not data and not base then return nil, "Missing file " .. rel .. ". Drag them all together." end
             if not data then
                 data, err = fetch(base .. rel)
                 if not data then return nil, err end
@@ -241,11 +243,11 @@ local function setLink(id, link)
     fsx.writeJSON(programs.LINKS, links)
 end
 
--- Grava o plano. Os arquivos novos vao primeiro para uma pasta ao lado: disco cheio aparece ali,
--- com a versao antiga ainda inteira. O que o programa gravou na pasta dele fica onde esta.
+-- Writes the plan. New files go to a staging folder first: a full disk shows up there, with the old
+-- version still whole. What the program saved in its folder stays where it is.
 function programs.install(plan)
     if fs.getFreeSpace("/") < plan.bytes + 1500 then
-        return nil, string.format("Disco cheio: precisa de %d KB livres.", math.ceil((plan.bytes + 1500) / 1024))
+        return nil, string.format("Disk full: needs %d KB free.", math.ceil((plan.bytes + 1500) / 1024))
     end
     local new = programs.DIR .. "/.new"
     local ok, err = pcall(function()
@@ -260,7 +262,7 @@ function programs.install(plan)
         end
         local old = plan.old
         if old then
-            -- Arquivo que a versao antiga trazia e a nova nao traz mais.
+            -- A file the old version brought and the new one no longer does.
             if not keep[old.path] then fs.delete(old.path) end
             for _, rel in ipairs(old.dir and old.meta.files or {}) do
                 local path = old.dir .. "/" .. rel
@@ -275,10 +277,10 @@ function programs.install(plan)
     return programs.find(plan.id)
 end
 
--- Tira o programa e a pasta dele. O atalho sai sozinho, no registry.seed().
+-- Removes the program and its folder. The shortcut goes by itself, in registry.seed().
 function programs.remove(id)
     local p = programs.find(id)
-    if not p then return nil, "Esse programa nao esta aqui." end
+    if not p then return nil, "That program is not here." end
     local ok, err = pcall(fs.delete, p.dir or p.path)
     if not ok then return nil, tostring(err) end
     setLink(id, nil)
@@ -286,38 +288,38 @@ function programs.remove(id)
     return true
 end
 
--- Ponto de partida do "Novo programa": uma janela que ja abre, para trocar o miolo.
+-- Starting point of "New program": a window that already opens, ready to have its body replaced.
 programs.TEMPLATE = [==[
 -- @name %s
 -- @version 1.0
--- @about O que ele faz, em uma linha
+-- @about What it does, in one line
 -- @window 36x10
 
 local ui = mosaic.ui
 local f = ui.form()
 
--- De baixo para cima: cada ancora so enxerga o que ja foi adicionado.
+-- Bottom to top: each anchor only sees what was already added.
 local bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Contar", onClick = function() f.count() end },
-    { text = "&Fechar", alt = true, onClick = function() f:stop() end },
+    { text = "&Count", onClick = function() f.count() end },
+    { text = "&Close", alt = true, onClick = function() f:stop() end },
 } })
-local status = f:add(ui.status { above = bar, text = " Pronto." })
-f:add(ui.label { x = 2, y = 2, text = "Seu programa comeca aqui." })
+local status = f:add(ui.status { above = bar, text = " Ready." })
+f:add(ui.label { x = 2, y = 2, text = "Your program starts here." })
 
 local n = 0
 function f.count()
     n = n + 1
-    status.text = " Cliques: " .. n
+    status.text = " Clicks: " .. n
     f.dirty = true
 end
 
 f:run()
 ]==]
 
--- Cria o programa a partir do modelo. Devolve o caminho; se ja existe, so' o caminho.
+-- Creates the program from the template. Returns the path; if it already exists, just the path.
 function programs.create(name)
     local id = slug(name)
-    if id == "" then return nil, "Escolha um nome com letras." end
+    if id == "" then return nil, "Choose a name with letters." end
     local p = programs.find(id)
     if p then return p.path end
     local path = programs.DIR .. "/" .. id .. ".lua"
@@ -327,21 +329,21 @@ function programs.create(name)
 end
 
 function programs.demo()
-    local m = programs.meta("-- @name Fazenda Nova\n--@version 1.2\n-- @window 40x14\n-- @files a.nfp, lib/b.lua\n\nlocal x\n-- @name Outro\n")
-    assert(m.name == "Fazenda Nova" and m.version == "1.2" and m.w == 40 and m.h == 14, "cabecalho lido errado")
-    assert(#m.files == 2 and m.files[2] == "lib/b.lua", "@files lido errado")
-    assert(programs.meta("print(1)\n-- @name X").name == nil, "cabecalho so' vale antes do codigo")
-    assert(slug("Fazenda Nova!") == "fazenda-nova", "id errado: " .. slug("Fazenda Nova!"))
+    local m = programs.meta("-- @name New Farm\n--@version 1.2\n-- @window 40x14\n-- @files a.nfp, lib/b.lua\n\nlocal x\n-- @name Other\n")
+    assert(m.name == "New Farm" and m.version == "1.2" and m.w == 40 and m.h == 14, "header read wrong")
+    assert(#m.files == 2 and m.files[2] == "lib/b.lua", "@files read wrong")
+    assert(programs.meta("print(1)\n-- @name X").name == nil, "the header only counts before the code")
+    assert(slug("New Farm!") == "new-farm", "wrong id: " .. slug("New Farm!"))
 
     local function url(s) local l = programs.parseLink(s) return l and l.url end
-    assert(url("wget https://x.com/a.lua b") == "https://x.com/a.lua", "comando wget")
-    assert(programs.parseLink("wget https://x.com/a.lua b").name == "b", "nome dado no wget")
-    assert(programs.parseLink("wget run https://x.com/i.lua").run, "wget run executa")
-    assert(url("pastebin get AbC123 foo") == "https://pastebin.com/raw/AbC123", "codigo do pastebin")
-    assert(url("https://pastebin.com/AbC123") == "https://pastebin.com/raw/AbC123", "pagina do pastebin")
+    assert(url("wget https://x.com/a.lua b") == "https://x.com/a.lua", "wget command")
+    assert(programs.parseLink("wget https://x.com/a.lua b").name == "b", "name given to wget")
+    assert(programs.parseLink("wget run https://x.com/i.lua").run, "wget run executes")
+    assert(url("pastebin get AbC123 foo") == "https://pastebin.com/raw/AbC123", "pastebin code")
+    assert(url("https://pastebin.com/AbC123") == "https://pastebin.com/raw/AbC123", "pastebin page")
     assert(url("https://github.com/u/r/blob/main/d/a.lua")
-        == "https://raw.githubusercontent.com/u/r/main/d/a.lua", "pagina do GitHub")
-    assert(not url("") and not url("oi tudo bem"), "texto qualquer nao e' link")
+        == "https://raw.githubusercontent.com/u/r/main/d/a.lua", "GitHub page")
+    assert(not url("") and not url("hello there"), "random text is not a link")
     return true
 end
 

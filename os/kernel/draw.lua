@@ -1,22 +1,22 @@
--- Primitivas de desenho do chrome: o relevo 3D do Windows 95.
+-- Drawing primitives for the chrome: the Windows 95 3D relief.
 --
--- A ideia do Win95 e simular luz vindo de cima e da esquerda. Um botao "alto" tem quina clara
--- em cima/esquerda e escura embaixo/direita; ao ser pressionado as quinas trocam e ele parece
--- afundar. Fundo de campo de texto e sempre "afundado".
+-- The idea of Win95 is to simulate light from the top left. A "raised" button has a light edge on
+-- top/left and a dark one on bottom/right; when pressed the edges swap and it seems to sink. A text
+-- field is always "sunken".
 --
--- Duas espessuras:
---   * celula inteira (`frame`/`bevel`) para chrome grande, onde sobra espaco;
---   * meia celula (`caps`) para widget de uma linha so, usando o caractere teletext \149, que
---     divide a celula em duas metades verticais exatas. O botao ja gastava uma celula de
---     espacamento de cada lado, entao o relevo sai de graca, sem roubar largura do texto.
+-- Two thicknesses:
+--   * full cell (`frame`/`bevel`) for large chrome, where there is room;
+--   * half cell (`caps`) for one-line widgets, using the teletext character \149, which
+--     splits the cell into two exact vertical halves. The button already spent one padding
+--     cell on each side, so the relief costs no text width.
 --
--- Limite que vale para tudo aqui: uma celula com caractere teletext aceita 2 cores e nenhum
--- texto. Por isso o relevo nunca invade a celula onde tem letra.
+-- A limit for everything here: a cell with a teletext character takes 2 colours and no text. That
+-- is why the relief never enters a cell that holds a letter.
 local theme = require("kernel.theme")
 
 local draw = {}
 
--- Metade esquerda acesa (bits superior-esq + meio-esq + inferior-esq = 1+4+16 = 21).
+-- Left half lit (bits top-left + mid-left + bottom-left = 1+4+16 = 21).
 draw.HALF = string.char(128 + 21)
 
 function draw.fill(t, x, y, w, h, bg)
@@ -32,18 +32,17 @@ end
 function draw.hline(t, x, y, w, bg) draw.fill(t, x, y, w, 1, bg) end
 function draw.vline(t, x, y, h, bg) draw.fill(t, x, y, 1, h, bg) end
 
--- Moldura de 1 celula, sem preencher o miolo.
--- Os cantos sao um compromisso: a celula superior-direita quer a cor de cima e a da direita ao
--- mesmo tempo, e so cabe uma. O Win95 original tem o mesmo problema e resolve igual.
+-- One-cell frame, without filling the inside. Corners are a compromise: the top-right cell wants
+-- two colours at once and only one fits. The original Win95 solves it the same way.
 function draw.frame(t, x, y, w, h, topLeft, bottomRight)
     if w < 2 or h < 2 then return end
-    draw.hline(t, x, y, w - 1, topLeft)                    -- topo
-    draw.vline(t, x, y, h - 1, topLeft)                    -- esquerda
-    draw.hline(t, x + 1, y + h - 1, w - 1, bottomRight)    -- base
-    draw.vline(t, x + w - 1, y, h, bottomRight)            -- direita
+    draw.hline(t, x, y, w - 1, topLeft)                    -- top
+    draw.vline(t, x, y, h - 1, topLeft)                    -- left
+    draw.hline(t, x + 1, y + h - 1, w - 1, bottomRight)    -- bottom
+    draw.vline(t, x + w - 1, y, h, bottomRight)            -- right
 end
 
--- raised = luz em cima/esquerda. Afundado inverte.
+-- raised = light on top/left. Sunken inverts it.
 function draw.bevel(t, x, y, w, h, raised)
     if raised then
         draw.frame(t, x, y, w, h, theme.highlight, theme.darkShadow)
@@ -52,38 +51,38 @@ function draw.bevel(t, x, y, w, h, raised)
     end
 end
 
--- Relevo de meia celula nas pontas de um widget de uma linha.
--- `face` e a cor de fundo do proprio widget, para a outra metade da celula sumir nele.
+-- Half-cell relief at the ends of a one-line widget. `face` is the widget's own background, so the
+-- other half of the cell blends into it.
 function draw.caps(t, x, y, w, face, raised)
     if w < 2 then return end
-    -- Meia celula aqui e' proporcionalmente muito mais grossa que o 1 pixel do Win95, entao a
-    -- quina escura usa o cinza de sombra e nao o preto: com preto a borda vira uma barra.
+    -- A half cell is proportionally much thicker than Win95's 1 pixel, so the dark edge uses the
+    -- shadow gray and not black: in black it would look like a bar.
     local left = raised and theme.highlight or theme.shadow
     local right = raised and theme.shadow or theme.highlight
     local f = colors.toBlit(face)
     t.setCursorPos(x, y)
-    t.blit(draw.HALF, colors.toBlit(left), f)      -- metade esquerda acesa = quina esquerda
+    t.blit(draw.HALF, colors.toBlit(left), f)      -- left half lit = left edge
     t.setCursorPos(x + w - 1, y)
-    t.blit(draw.HALF, f, colors.toBlit(right))     -- fundo na metade esquerda = quina direita
+    t.blit(draw.HALF, f, colors.toBlit(right))     -- background on the left half = right edge
 end
 
--- Moldura fina de agrupamento, no estilo do group box do Win95: uma linha gravada em volta
--- de campos que pertencem ao mesmo assunto, com o titulo cavalgando a borda de cima.
+-- Thin grouping frame, like the Win95 group box: an etched line around fields of the same subject,
+-- with the title riding the top border.
 --
--- Usa o terco do MEIO da celula na horizontal e a metade na vertical, porque uma moldura de
--- celula inteira aqui pesaria tanto quanto a propria janela.
-draw.RULE = string.char(128 + 4 + 8)   -- terco do meio aceso
+-- Uses the MIDDLE third of the cell horizontally and half of it vertically, because a full-cell
+-- frame here would weigh as much as the window itself.
+draw.RULE = string.char(128 + 4 + 8)   -- middle third lit
 
 function draw.etched(t, x, y, w, h, face, title)
     if w < 2 or h < 2 then return end
     local line = colors.toBlit(theme.shadow)
     local bg = colors.toBlit(face)
-    -- bordas de cima e de baixo
+    -- top and bottom borders
     t.setCursorPos(x, y)
     t.blit(string.rep(draw.RULE, w), string.rep(line, w), string.rep(bg, w))
     t.setCursorPos(x, y + h - 1)
     t.blit(string.rep(draw.RULE, w), string.rep(line, w), string.rep(bg, w))
-    -- laterais
+    -- sides
     for i = 1, h - 2 do
         t.setCursorPos(x, y + i)
         t.blit(draw.HALF, line, bg)
@@ -100,7 +99,7 @@ function draw.etched(t, x, y, w, h, face, title)
     end
 end
 
--- Barra de rolagem de uma coluna: `total` itens, `visible` deles na tela, a partir de `pos`.
+-- One-column scroll bar: `total` items, `visible` of them on screen, starting at `pos`.
 function draw.scrollbar(t, x, y, h, total, visible, pos)
     if total <= visible then return end
     local barH = math.max(1, math.floor(h * visible / total))
@@ -112,15 +111,15 @@ function draw.scrollbar(t, x, y, h, total, visible, pos)
     end
 end
 
--- Fio em volta de uma janela ou menu, e so' onde ele encosta em algo da MESMA cor. Sobre a area
--- de trabalho nao ha fio nenhum; janela cinza em cima de janela cinza ganha o fio, porque sem
--- ele as duas viram uma mancha so'. Usa as celulas de fora, para nao roubar coluna do programa,
--- e so' as vazias: letra da janela de tras fica inteira.
-local THIRD_TOP = string.char(128 + 1 + 2)          -- terco de cima aceso
-local THIRD_LOW = string.char(128 + 1 + 2 + 4 + 8)  -- so' o terco de baixo e' fundo
+-- A thin line around a window or menu, only where it touches something of the SAME colour. Over the
+-- desktop there is no line; a gray window over a gray window gets one, or the two become a single
+-- blob. It uses the cells outside, to take no column from the program, and only empty ones: letters
+-- of the window behind stay whole.
+local THIRD_TOP = string.char(128 + 1 + 2)          -- top third lit
+local THIRD_LOW = string.char(128 + 1 + 2 + 4 + 8)  -- only the bottom third is background
 
 function draw.edge(t, x, y, w, h, maxY)
-    if not t.getLine then return end                -- monitor nao diz o que tem na tela
+    if not t.getLine then return end                -- a monitor does not say what is on screen
     local W, H = t.getSize()
     H = math.min(H, maxY or H)
     local line = colors.toBlit(theme.shadow)
@@ -158,10 +157,10 @@ function draw.edge(t, x, y, w, h, maxY)
     horizontal(y + h, y + h - 1, THIRD_TOP, false)
 end
 
--- Self-check: roda com `require("kernel.draw").demo()`.
+-- Self-check: run with `require("kernel.draw").demo()`.
 function draw.demo()
-    assert(#draw.HALF == 1, "HALF tem que ser um caractere so")
-    assert(draw.HALF:byte() == 149, "HALF deveria ser 149, veio " .. draw.HALF:byte())
+    assert(#draw.HALF == 1, "HALF must be a single character")
+    assert(draw.HALF:byte() == 149, "HALF should be 149, got " .. draw.HALF:byte())
     local calls = {}
     local fake = {
         setBackgroundColor = function() end,
@@ -171,17 +170,17 @@ function draw.demo()
         blit = function() end,
     }
     draw.frame(fake, 1, 1, 4, 3)
-    assert(#calls > 0, "frame nao desenhou nada")
+    assert(#calls > 0, "frame drew nothing")
     calls = {}
     draw.frame(fake, 1, 1, 1, 1)
-    assert(#calls == 0, "frame nao pode desenhar em area menor que 2x2")
-    assert(draw.RULE:byte() == 140, "caractere da regua errado: " .. draw.RULE:byte())
+    assert(#calls == 0, "frame must not draw in an area smaller than 2x2")
+    assert(draw.RULE:byte() == 140, "wrong rule character: " .. draw.RULE:byte())
     calls = {}
-    draw.etched(fake, 1, 1, 10, 4, colors.lightGray, "Titulo")
-    assert(#calls > 0, "etched nao desenhou nada")
+    draw.etched(fake, 1, 1, 10, 4, colors.lightGray, "Title")
+    assert(#calls > 0, "etched drew nothing")
     calls = {}
     draw.etched(fake, 1, 1, 1, 1, colors.lightGray)
-    assert(#calls == 0, "etched nao pode desenhar em area menor que 2x2")
+    assert(#calls == 0, "etched must not draw in an area smaller than 2x2")
     return true
 end
 

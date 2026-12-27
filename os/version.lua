@@ -1,4 +1,4 @@
--- Identidade do sistema. Trocar o nome aqui muda em todo o OS.
+-- System identity. Changing the name here changes it across the whole OS.
 return {
     name = "Mosaic OS",
     version = "0.2.0",

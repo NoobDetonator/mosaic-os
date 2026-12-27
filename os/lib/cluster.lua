@@ -1,114 +1,97 @@
--- O cluster: papel, grupo, batida de ponto e a tabela de nos.
+-- The cluster: role, group, heartbeat and the node table.
 --
--- Aqui mora so' a REGRA, sem rede e sem disco no caminho: quem manda mensagem e' o netd,
--- quem desenha e' o app. Assim a parte que decide quem esta no ar da' para testar sem
--- levantar dois computadores.
+-- Only the RULES live here, with no network and no disk in the way: netd sends messages, the app
+-- draws. That makes the part that decides who is online testable without two computers.
 --
 --   local cluster = mosaic.lib("cluster")
---   cluster.role()            -- "mestre" ou "no"
---   cluster.batida()          -- o que este computador tem a dizer sobre si
---   local t = cluster.tabela()
---   t:registra(7, batida, agora)
+--   cluster.role()            -- "master" or "node"
+--   cluster.heartbeat()       -- what this computer has to say about itself
+--   local t = cluster.roster()
+--   t:register(7, heartbeat, now)
 --
--- O DESENHO INTEIRO sai de um fato do CC: quando ninguem esta por perto, o pedaco de mundo
--- descarrega e o computador **nao pausa** — ele perde o estado de execucao e volta para o
--- shell vazio. Entao:
+-- The WHOLE DESIGN comes from one CC fact: when nobody is nearby the chunk unloads and the computer
+-- **does not pause**; it loses its running state and comes back to an empty shell. So:
 --
---   * o no EMPURRA, o mestre nao pergunta. No que renasce simplesmente volta a bater ponto,
---     e ninguem precisa perceber que ele sumiu;
---   * a tabela do mestre vai para DISCO, senao reiniciar o mestre apaga a frota inteira;
---   * nada que importa fica so' na memoria.
+--   * the node PUSHES, the master does not ask. A reborn node simply starts checking in again;
+--   * the master's table goes to DISK, or restarting the master would erase the whole fleet;
+--   * nothing that matters stays only in memory.
 local cluster = {}
 
--- De quantos em quantos segundos o no bate ponto, e quantas batidas perdidas contam como
--- fora do ar. Tres e' de proposito: uma perdida e' rede, duas e' azar, tres e' ausencia.
-cluster.INTERVALO = 5
-cluster.FALTAS = 3
+-- How often, in seconds, a node checks in, and how many missed heartbeats count as offline. Three
+-- on purpose: one missed is the network, two is bad luck, three is absence.
+cluster.INTERVAL = 5
+cluster.MISSING = 3
 
-cluster.ARQUIVO = "/os/var/cluster/nos.json"
+cluster.FILE = "/os/var/cluster/nodes.json"
 
--- ---------------------------------------------------------------- este computador
+-- ---------------------------------------------------------------- this computer
 
--- Toda leitura de configuracao passa por aqui, num lugar so'.
---
--- Existe por causa de um estrago de verdade: o self-check mexia no `settings` real para
--- exercitar papel e grupo e devolvia no fim. Só que "devolver no fim" nao acontece quando
--- uma assercao falha no meio - e, pior, basta alguem chamar `settings.save()` enquanto o
--- valor de teste esta em memoria para ele ir parar no DISCO. Foi encontrado no servidor: um
--- computador de verdade amanheceu no grupo "mina-norte", que so' existe dentro do teste.
---
--- Agora o teste troca esta funcao por uma tabela de mentira e nao encosta na configuracao.
-function cluster.config(chave)
-    return settings.get(chave)
+-- Every settings read goes through here. The self-check used to change the real `settings` and
+-- restore them at the end, but "at the end" never comes when an assertion fails, and a
+-- `settings.save()` in between sent the test value to DISK. Now the test swaps this function for a
+-- fake table.
+function cluster.config(key)
+    return settings.get(key)
 end
 
 function cluster.role()
     local r = cluster.config("mosaic.cluster.role")
-    return (r == "mestre") and "mestre" or "no"
+    return (r == "master") and "master" or "node"
 end
 
-function cluster.isMestre() return cluster.role() == "mestre" end
+function cluster.isMaster() return cluster.role() == "master" end
 
 function cluster.group()
     local g = cluster.config("mosaic.cluster.group")
-    if g == nil or g == "" then return "sem grupo" end
+    if g == nil or g == "" then return "no group" end
     return g
 end
 
--- O id do mestre, quando configurado. Sem ele a batida sai por transmissao e qualquer
--- mestre na rede recolhe: um no funciona sem configurar nada, e quem quiser cravar, crava.
+-- The master id, when set. Without it the heartbeat goes out by broadcast and any master on the
+-- network picks it up: a node works with nothing configured.
 function cluster.masterId()
     local m = tonumber(cluster.config("mosaic.cluster.master"))
     return m
 end
 
--- Tipo sai do ambiente, nao de configuracao: configurar isso seria uma chance a mais de
--- ficar errado, e a resposta esta na frente.
-function cluster.tipo()
+-- The kind comes from the environment, not from a setting: one less thing to get wrong.
+function cluster.kind()
     if turtle then return "turtle" end
     if pocket then return "pocket" end
-    return "computador"
+    return "computer"
 end
 
--- Combustivel de turtle. `getFuelLevel` devolve a string "unlimited" quando o servidor
--- desligou o consumo — nao e' numero, e comparar isso com um limite derruba o servico.
-function cluster.combustivel()
+-- Turtle fuel. `getFuelLevel` returns the string "unlimited" when the server turned consumption
+-- off; it is not a number, and comparing it with a limit crashes the service.
+function cluster.fuelText()
     if not turtle then return nil end
     local ok, v = pcall(turtle.getFuelLevel)
     if not ok then return nil end
-    if v == "unlimited" then return -1 end        -- -1 quer dizer "sem limite"
+    if v == "unlimited" then return -1 end        -- -1 means "unlimited"
     return tonumber(v)
 end
 
--- O que este computador tem a dizer sobre si. E' o corpo da batida de ponto.
-function cluster.batida()
+-- What this computer has to say about itself: the body of the heartbeat.
+function cluster.heartbeat()
     local netx = require("lib.netx")
     local hal = require("lib.hal")
     local b = {
         name = netx.name(),
         group = cluster.group(),
-        kind = cluster.tipo(),
+        kind = cluster.kind(),
         version = mosaic.version and mosaic.version.version or "?",
         free = fs.getFreeSpace("/"),
         uptime = os.clock(),
     }
-    local okP, lista = pcall(hal.list)
-    if okP and type(lista) == "table" then
-        local nomes = {}
-        for _, p in ipairs(lista) do nomes[#nomes + 1] = p.type or p.name or "?" end
-        table.sort(nomes)
-        b.peripherals = nomes
+    local okP, list = pcall(hal.list)
+    if okP and type(list) == "table" then
+        local names = {}
+        for _, p in ipairs(list) do names[#names + 1] = p.type or p.name or "?" end
+        table.sort(names)
+        b.peripherals = names
     end
     if turtle then
-        -- Onde ela esta vai junto da batida, e nao numa pergunta separada: o mestre nao
-        -- pergunta nada ao no (chunk descarregado nao responde), entao tudo que se quer
-        -- saber tem de vir empurrado. E' o que faz a turtle aparecer no painel do PC.
-        local okP, tx = pcall(require, "lib.turtlex")
-        if okP and tx then
-            local p = tx.posicao()
-            b.pos = { x = p.x, y = p.y, z = p.z, olhando = p.olhando, certa = p.certa == true }
-        end
-        b.fuel = cluster.combustivel()
+        b.fuel = cluster.fuelText()
         local okS, s = pcall(turtle.getSelectedSlot)
         if okS then
             b.slot = s
@@ -119,199 +102,181 @@ function cluster.batida()
     return b
 end
 
--- ---------------------------------------------------------------- inventario
+-- ---------------------------------------------------------------- inventory
+-- What the system IS, file by file, with each sha1. It lets the master say "your /os/lib/ui.lua is
+-- not the same as mine" without downloading anything.
 --
--- O que o sistema E', arquivo por arquivo, com o sha1 de cada um. E' o que deixa o mestre
--- dizer "seu /os/lib/ui.lua nao e' igual ao meu" sem baixar nada da internet.
+-- Measured on the server (CC:T 1.101.3): 341 KB/s, so well under 2 s of CPU for the whole system
+-- and 147 ms for the largest file, against CC's 7 s per resume.
 --
--- O PLANO DIZIA PARA USAR VERSAO + TAMANHO, e nao sha1, supondo que hash em Lua seria lento
--- demais para 95 arquivos. Medido no servidor (CC:T 1.101.3): 341 KB/s, ou seja 1,8 s de CPU
--- para os 605 KB do sistema inteiro, e 147 ms no maior arquivo (ui.lua, 50 KB). O teto do CC
--- e' 7 s por resume. Sobra folga de quatro vezes, e tamanho igual com conteudo diferente
--- deixaria de ser detectado - que era a critica certa da auditoria.
---
--- /os/var fica de fora: e' estado de execucao (registros, seeded.json), nasce diferente em
--- cada computador e nao faz parte do sistema.
-cluster.RAIZES = { "/startup.lua", "/os" }
-cluster.IGNORAR = { ["os/var"] = true }
+-- /os/var is left out: it is runtime state (logs, seeded.json), different on each computer.
+cluster.ROOTS = { "/startup.lua", "/os" }
+cluster.IGNORE = { ["os/var"] = true }
 
-function cluster.inventario()
+function cluster.inventory()
     local update = require("lib.update")
     local out, n, bytes = {}, 0, 0
-    local function anda(caminho)
-        if cluster.IGNORAR[caminho] then return end
-        if not fs.exists(caminho) then return end
-        if fs.isDir(caminho) then
-            for _, nome in ipairs(fs.list(caminho)) do anda(fs.combine(caminho, nome)) end
+    local function walk(path)
+        if cluster.IGNORE[path] then return end
+        if not fs.exists(path) then return end
+        if fs.isDir(path) then
+            for _, name in ipairs(fs.list(path)) do walk(fs.combine(path, name)) end
             return
         end
-        local h = fs.open(caminho, "r")
+        local h = fs.open(path, "r")
         if not h then return end
-        local dados = h.readAll() or ""
+        local data = h.readAll() or ""
         h.close()
-        out["/" .. caminho] = update.sha1(dados)
-        n, bytes = n + 1, bytes + #dados
+        out["/" .. path] = update.sha1(data)
+        n, bytes = n + 1, bytes + #data
     end
-    for _, r in ipairs(cluster.RAIZES) do anda((r:gsub("^/", ""))) end
+    for _, r in ipairs(cluster.ROOTS) do walk((r:gsub("^/", ""))) end
     return out, n, bytes
 end
 
--- O que falta ou difere no OUTRO computador, comparado com este. Devolve a lista de
--- caminhos a mandar e a de caminhos que sobram la'.
+-- What is missing or different on the OTHER computer, compared with this one. Returns the list of
+-- paths to send and the list of leftovers there.
 --
--- `startup.lua` sai por ULTIMO de proposito: se a transferencia morrer no meio, o no fica
--- com um sistema misturado mas com um boot que ainda funciona, e da' para consertar por
--- `wget run install.lua`. Meio startup.lua gravado exige ir ate' o bloco no mundo.
---
--- Pacote (Reator, Turtle...) e' de cada maquina: nao se empurra para quem nao tem, e nao
--- conta como sobra em quem tem. Sem isto, limpar o no do reator apagaria o painel dele.
-function cluster.diferenca(meu, dele)
-    local update = require("lib.update")
-    local dePacote, fica = update.packFiles(update.packs(), function(f) return dele["/" .. f] ~= nil end)
-    local mandar, sobrando = {}, {}
-    for caminho, hash in pairs(meu) do
-        local f = caminho:sub(2)
-        if dele[caminho] ~= hash and (not dePacote[f] or fica[f]) then mandar[#mandar + 1] = caminho end
+-- `startup.lua` goes LAST on purpose: if the transfer dies halfway, the node has a mixed system but
+-- a boot that still works, and `wget run install.lua` fixes it. Half a startup.lua means walking to
+-- the block in the world.
+function cluster.diff(mine, theirs)
+    local toSend, leftover = {}, {}
+    for path, hash in pairs(mine) do
+        if theirs[path] ~= hash then toSend[#toSend + 1] = path end
     end
-    for caminho in pairs(dele) do
-        if meu[caminho] == nil and not fica[caminho:sub(2)] then sobrando[#sobrando + 1] = caminho end
+    for path in pairs(theirs) do
+        if mine[path] == nil then leftover[#leftover + 1] = path end
     end
-    table.sort(mandar, function(a, b)
+    table.sort(toSend, function(a, b)
         local sa, sb = a == "/startup.lua", b == "/startup.lua"
         if sa ~= sb then return sb end
         return a < b
     end)
-    table.sort(sobrando)
-    return mandar, sobrando
+    table.sort(leftover)
+    return toSend, leftover
 end
 
--- Um caminho que o mestre pode mandar APAGAR no no. Devolve o caminho normalizado, ou false.
+-- A path the master may ask a node to DELETE. Returns the normalised path, or false.
 --
--- Isto e' a unica coisa destrutiva que anda pela rede, entao a regra e' de lista de permissao
--- e nao de lista de proibicao:
+-- This is the only destructive thing that travels over the network, so it is an allow list:
 --
---   * so' dentro de /os, que e' o que o inventario cobre. /home sao os arquivos da PESSOA, e
---     nada aqui tem o que apagar la';
---   * nunca /os/var, que e' estado de execucao (registros, seeded.json) e por isso nao esta
---     no inventario de ninguem - sem esta linha, toda limpeza apagaria os registros do no;
---   * nunca startup.lua, porque apagar o boot deixa o computador inalcancavel e alguem tem
---     de ir ate' o bloco no mundo.
+--   * only inside /os, which is what the inventory covers. /home holds the PERSON's files;
+--   * never /os/var, which is runtime state and in nobody's inventory;
+--   * never startup.lua, because deleting the boot leaves the computer unreachable.
 --
--- `fs.combine(p, "")` normaliza e resolve "..", entao "/os/../home/x" nao escapa: vira
--- "home/x" e cai fora do /os.
-function cluster.podeApagar(caminho)
-    if type(caminho) ~= "string" or caminho == "" then return false end
-    local ok, limpo = pcall(fs.combine, caminho, "")
-    if not ok or limpo == "" then return false end
-    if limpo ~= "os" and limpo:sub(1, 3) ~= "os/" then return false end
-    if limpo == "os" then return false end                       -- o /os inteiro, nunca
-    if limpo == "os/var" or limpo:sub(1, 7) == "os/var/" then return false end
-    return "/" .. limpo
+-- `fs.combine(p, "")` normalises and resolves "..", so "/os/../home/x" does not escape: it becomes
+-- "home/x" and falls outside /os.
+function cluster.canDelete(path)
+    if type(path) ~= "string" or path == "" then return false end
+    local ok, cleaned = pcall(fs.combine, path, "")
+    if not ok or cleaned == "" then return false end
+    if cleaned ~= "os" and cleaned:sub(1, 3) ~= "os/" then return false end
+    if cleaned == "os" then return false end                       -- the whole of /os, never
+    if cleaned == "os/var" or cleaned:sub(1, 7) == "os/var/" then return false end
+    return "/" .. cleaned
 end
 
--- ---------------------------------------------------------------- tabela de nos
+-- ---------------------------------------------------------------- node table
 
-local Tabela = {}
-Tabela.__index = Tabela
+local Roster = {}
+Roster.__index = Roster
 
-function cluster.tabela(nos)
-    return setmetatable({ nos = nos or {} }, Tabela)
+function cluster.roster(nodes)
+    return setmetatable({ nodes = nodes or {} }, Roster)
 end
 
--- Guarda a batida de um no. `agora` vem de fora (em milissegundos) para o self-check poder
--- adiantar o relogio sem esperar de verdade.
-function Tabela:registra(id, batida, agora)
+-- Stores a node's heartbeat. `now` comes from outside (milliseconds) so the self-check can move the
+-- clock without waiting.
+function Roster:register(id, heartbeat, now)
     id = tonumber(id)
     if not id then return nil end
-    local n = self.nos[id] or { id = id, desde = agora }
+    local n = self.nodes[id] or { id = id, since = now }
     n.id = id
-    n.visto = agora
-    -- So' o que a gente sabe desenhar, e so' no tipo certo. A batida vem da rede: um campo
-    -- com tipo inesperado (group virando tabela, por exemplo) derruba a ordenacao da lista e
-    -- leva o painel junto. Campo ausente NAO apaga o que ja se sabia - excecao para o que a
-    -- turtle largou da mao, que precisa poder virar "nada".
-    local ESPERADO = {
+    n.seen = now
+    -- Only what we know how to draw, and only in the right type. The heartbeat comes from the
+    -- network: a field of an unexpected type would break the list sorting and take the panel down.
+    -- A missing field does NOT erase what was known, except for what the turtle holds, which must
+    -- be able to become "nothing".
+    local EXPECTED = {
         name = "string", group = "string", kind = "string", version = "string",
         free = "number", uptime = "number", fuel = "number", slot = "number",
-        holding = "string", peripherals = "table", pos = "table",
+        holding = "string", peripherals = "table",
     }
-    for k, tipo in pairs(ESPERADO) do
-        local v = (batida or {})[k]
-        if type(v) == tipo then n[k] = v end
+    for k, kind in pairs(EXPECTED) do
+        local v = (heartbeat or {})[k]
+        if type(v) == kind then n[k] = v end
     end
-    if type(batida) == "table" and batida.holding == nil then n.holding = nil end
-    local novo = self.nos[id] == nil
-    self.nos[id] = n
-    return n, novo
+    if type(heartbeat) == "table" and heartbeat.holding == nil then n.holding = nil end
+    local fresh = self.nodes[id] == nil
+    self.nodes[id] = n
+    return n, fresh
 end
 
-function Tabela:esquece(id)
+function Roster:forget(id)
     id = tonumber(id)
-    local tinha = self.nos[id] ~= nil
-    self.nos[id] = nil
-    return tinha
+    local had = self.nodes[id] ~= nil
+    self.nodes[id] = nil
+    return had
 end
 
--- No ar = bateu ponto dentro das ultimas FALTAS batidas.
-function Tabela:noAr(n, agora)
-    return (agora - (n.visto or 0)) <= cluster.INTERVALO * cluster.FALTAS * 1000
+-- Online = checked in within the last MISSING heartbeats.
+function Roster:online(n, now)
+    return (now - (n.seen or 0)) <= cluster.INTERVAL * cluster.MISSING * 1000
 end
 
--- A lista pronta para desenhar: agrupada por grupo, e dentro do grupo por id.
---
--- Ordenada porque a tela nao pode dancar: um `pairs` devolve ordem diferente a cada
--- chamada, e a linha que voce ia clicar troca de lugar debaixo do cursor.
-function Tabela:lista(agora)
+-- The list ready to draw: by group, and by id inside the group. Sorted because `pairs` returns a
+-- different order on each call, and the row you were about to click would move under the pointer.
+function Roster:list(now)
     local out = {}
-    for _, n in pairs(self.nos) do
-        n.online = self:noAr(n, agora)
+    for _, n in pairs(self.nodes) do
+        n.online = self:online(n, now)
         out[#out + 1] = n
     end
     table.sort(out, function(a, b)
-        local ga, gb = a.group or "sem grupo", b.group or "sem grupo"
+        local ga, gb = a.group or "no group", b.group or "no group"
         if ga ~= gb then return ga < gb end
         return a.id < b.id
     end)
     return out
 end
 
-function Tabela:conta(agora)
-    local total, noAr = 0, 0
-    for _, n in pairs(self.nos) do
+function Roster:count(now)
+    local total, online = 0, 0
+    for _, n in pairs(self.nodes) do
         total = total + 1
-        if self:noAr(n, agora) then noAr = noAr + 1 end
+        if self:online(n, now) then online = online + 1 end
     end
-    return total, noAr
+    return total, online
 end
 
--- Disco. Reiniciar o mestre nao pode apagar a frota: sem isto, um mestre que caiu volta
--- sem saber que existe alguem, e so' descobre quando cada no bate ponto de novo — o que
--- pode demorar, porque no de chunk descarregado nao bate ponto nenhum.
-function Tabela:salva(caminho)
-    caminho = caminho or cluster.ARQUIVO
-    local dir = fs.getDir(caminho)
+-- Disk. Restarting the master must not erase the fleet: a node in an unloaded chunk sends no
+-- heartbeat at all, so the master would not know it exists.
+function Roster:save(path)
+    path = path or cluster.FILE
+    local dir = fs.getDir(path)
     if dir ~= "" and not fs.exists(dir) then fs.makeDir(dir) end
-    local h = fs.open(caminho, "w")
+    local h = fs.open(path, "w")
     if not h then return false end
-    local lista = {}
-    for _, n in pairs(self.nos) do lista[#lista + 1] = n end
-    h.write(textutils.serialiseJSON({ nos = lista }))
+    local list = {}
+    for _, n in pairs(self.nodes) do list[#list + 1] = n end
+    h.write(textutils.serialiseJSON({ nodes = list }))
     h.close()
     return true
 end
 
-function cluster.carrega(caminho)
-    caminho = caminho or cluster.ARQUIVO
-    local t = cluster.tabela()
-    if not fs.exists(caminho) then return t end
-    local h = fs.open(caminho, "r")
+function cluster.load(path)
+    path = path or cluster.FILE
+    local t = cluster.roster()
+    if not fs.exists(path) then return t end
+    local h = fs.open(path, "r")
     if not h then return t end
-    local corpo = h.readAll()
+    local body = h.readAll()
     h.close()
-    local ok, dados = pcall(textutils.unserialiseJSON, corpo)
-    if not ok or type(dados) ~= "table" or type(dados.nos) ~= "table" then return t end
-    for _, n in ipairs(dados.nos) do
-        if tonumber(n.id) then t.nos[tonumber(n.id)] = n end
+    local ok, data = pcall(textutils.unserialiseJSON, body)
+    if not ok or type(data) ~= "table" or type(data.nodes) ~= "table" then return t end
+    for _, n in ipairs(data.nodes) do
+        if tonumber(n.id) then t.nodes[tonumber(n.id)] = n end
     end
     return t
 end
@@ -319,133 +284,121 @@ end
 -- ---------------------------------------------------------------- self-check
 
 function cluster.demo()
-    local t = cluster.tabela()
+    local t = cluster.roster()
     local t0 = 1000000
 
-    -- Primeira batida entra como no novo.
-    local n, novo = t:registra(7, { name = "sete", group = "mina", kind = "turtle", fuel = 500 }, t0)
-    assert(novo == true and n.name == "sete", "primeira batida devia entrar como novo")
-    local _, novo2 = t:registra(7, { name = "sete", fuel = 480 }, t0 + 5000)
-    assert(novo2 == false, "segunda batida do mesmo no nao e' um no novo")
-    assert(t.nos[7].fuel == 480, "a batida nova tinha de atualizar o combustivel")
-    assert(t.nos[7].group == "mina", "campo que nao veio na batida nova nao pode sumir")
-    assert(t.nos[7].desde == t0, "o 'desde' tem de ser o da primeira vez")
+    -- The first heartbeat comes in as a new node.
+    local n, fresh = t:register(7, { name = "seven", group = "mine", kind = "turtle", fuel = 500 }, t0)
+    assert(fresh == true and n.name == "seven", "the first heartbeat should count as new")
+    local _, fresh2 = t:register(7, { name = "seven", fuel = 480 }, t0 + 5000)
+    assert(fresh2 == false, "a second heartbeat from the same node is not a new node")
+    assert(t.nodes[7].fuel == 480, "the new heartbeat should update the fuel")
+    assert(t.nodes[7].group == "mine", "a field missing from the new heartbeat must not vanish")
+    assert(t.nodes[7].since == t0, "'since' must be the one from the first time")
 
-    -- Tres batidas perdidas = fora do ar. Duas ainda contam como no ar.
-    local janela = cluster.INTERVALO * cluster.FALTAS * 1000
-    assert(t:noAr(t.nos[7], t0 + 5000 + janela), "dentro da janela ainda esta no ar")
-    assert(not t:noAr(t.nos[7], t0 + 5000 + janela + 1), "passou da janela: fora do ar")
+    -- Three missed heartbeats = offline. Two still count as online.
+    local win = cluster.INTERVAL * cluster.MISSING * 1000
+    assert(t:online(t.nodes[7], t0 + 5000 + win), "inside the window it is still online")
+    assert(not t:online(t.nodes[7], t0 + 5000 + win + 1), "past the window: offline")
 
-    -- Ordem: por grupo, e por id dentro do grupo. Sem isso a lista danca na tela.
-    t:registra(3, { name = "tres", group = "mina" }, t0)
-    t:registra(9, { name = "nove", group = "fazenda" }, t0)
-    t:registra(1, { name = "um", group = "fazenda" }, t0)
-    local lista = t:lista(t0)
-    local ordem = {}
-    for _, x in ipairs(lista) do ordem[#ordem + 1] = x.group .. "/" .. x.id end
-    assert(table.concat(ordem, " ") == "fazenda/1 fazenda/9 mina/3 mina/7",
-        "ordem errada: " .. table.concat(ordem, " "))
+    -- Order: by group, and by id inside the group.
+    t:register(3, { name = "three", group = "mine" }, t0)
+    t:register(9, { name = "nine", group = "farm" }, t0)
+    t:register(1, { name = "one", group = "farm" }, t0)
+    local list = t:list(t0)
+    local order = {}
+    for _, x in ipairs(list) do order[#order + 1] = x.group .. "/" .. x.id end
+    assert(table.concat(order, " ") == "farm/1 farm/9 mine/3 mine/7",
+        "wrong order: " .. table.concat(order, " "))
 
-    -- Contagem separa quem esta no ar de quem sumiu.
-    local total, noAr = t:conta(t0 + janela + 1)
-    assert(total == 4, "deviam ser quatro nos, deu " .. total)
-    assert(noAr == 1, "so' o 7 bateu ponto depois; deviam sobrar 1 no ar, deu " .. noAr)
+    -- The count separates who is online from who is gone.
+    local total, online = t:count(t0 + win + 1)
+    assert(total == 4, "there should be four nodes, got " .. total)
+    assert(online == 1, "only 7 checked in later; 1 should be online, got " .. online)
 
-    assert(t:esquece(3) == true and t.nos[3] == nil, "esquecer nao tirou o no")
-    assert(t:esquece(3) == false, "esquecer duas vezes nao pode dizer que tirou")
+    assert(t:forget(3) == true and t.nodes[3] == nil, "forget did not remove the node")
+    assert(t:forget(3) == false, "forgetting twice must not claim it removed something")
 
-    -- Disco: salvar e carregar tem de devolver a mesma frota.
-    local tmp = "/tmp_cluster_teste.json"
-    assert(t:salva(tmp), "nao consegui salvar a tabela")
-    local t2 = cluster.carrega(tmp)
-    local a, b = t2:conta(t0)
-    assert(a == 3, "carregou " .. a .. " nos, deviam ser 3")
-    assert(t2.nos[7].name == "sete" and t2.nos[7].group == "mina", "os campos nao voltaram")
-    assert(b >= 0, "conta nao pode explodir depois de carregar")
+    -- Disk: saving and loading must give back the same fleet.
+    local tmp = "/tmp_cluster_test.json"
+    assert(t:save(tmp), "could not save the roster")
+    local t2 = cluster.load(tmp)
+    local a, b = t2:count(t0)
+    assert(a == 3, "loaded " .. a .. " nodes, should be 3")
+    assert(t2.nodes[7].name == "seven" and t2.nodes[7].group == "mine", "the fields did not come back")
+    assert(b >= 0, "count must not blow up after loading")
     fs.delete(tmp)
 
-    -- Arquivo que nao existe devolve tabela vazia, e nao erro: mestre novo comeca do zero.
-    assert(select(1, cluster.carrega("/nao/existe.json"):conta(t0)) == 0,
-        "sem arquivo devia comecar com a frota vazia")
+    -- A missing file gives an empty table, not an error: a new master starts from zero.
+    assert(select(1, cluster.load("/does/not/exist.json"):count(t0)) == 0,
+        "with no file it should start with an empty fleet")
 
-    -- Arquivo estragado tambem nao pode derrubar o servico.
-    local h = fs.open(tmp, "w") h.write("{isto nao e json") h.close()
-    assert(select(1, cluster.carrega(tmp):conta(t0)) == 0, "json estragado devia virar frota vazia")
+    -- A broken file must not bring the service down either.
+    local h = fs.open(tmp, "w") h.write("{this is not json") h.close()
+    assert(select(1, cluster.load(tmp):count(t0)) == 0, "broken json should become an empty fleet")
     fs.delete(tmp)
 
-    -- Papel e grupo saem das configuracoes, com padrao que nao surpreende.
-    --
-    -- Com configuracao DE MENTIRA: antes este trecho mexia no settings real e devolvia no
-    -- fim, e o valor de teste chegou ao disco de um computador do servidor. Teste nao
-    -- reconfigura a maquina onde roda.
+    -- Role and group come from the settings, with unsurprising defaults. Uses FAKE settings: a test
+    -- does not reconfigure the machine it runs on.
     local real = cluster.config
-    local falso = {}
-    cluster.config = function(k) return falso[k] end
-    local okTeste, erro = pcall(function()
-        assert(cluster.role() == "no", "sem configurar, o computador e' no e nao mestre")
-        assert(not cluster.isMestre(), "sem configurar, ninguem e' mestre")
-        falso["mosaic.cluster.role"] = "mestre"
-        assert(cluster.isMestre(), "papel de mestre nao pegou")
-        falso["mosaic.cluster.group"] = ""
-        assert(cluster.group() == "sem grupo", "grupo vazio precisa de um nome, senao a lista fica sem cabecalho")
-        falso["mosaic.cluster.group"] = "mina-norte"
-        assert(cluster.group() == "mina-norte", "grupo nao foi lido")
-        falso["mosaic.cluster.master"] = "7"
-        assert(cluster.masterId() == 7, "id do mestre nao foi lido como numero")
+    local fake = {}
+    cluster.config = function(k) return fake[k] end
+    local okTest, errText = pcall(function()
+        assert(cluster.role() == "node", "with nothing set, the computer is a node, not a master")
+        assert(not cluster.isMaster(), "with nothing set, nobody is the master")
+        fake["mosaic.cluster.role"] = "master"
+        assert(cluster.isMaster(), "the master role did not take")
+        fake["mosaic.cluster.group"] = ""
+        assert(cluster.group() == "no group", "an empty group needs a name, or the list has no header")
+        fake["mosaic.cluster.group"] = "north-mine"
+        assert(cluster.group() == "north-mine", "the group was not read")
+        fake["mosaic.cluster.master"] = "7"
+        assert(cluster.masterId() == 7, "the master id was not read as a number")
     end)
-    -- Devolve SEMPRE, inclusive quando a assercao falha: era exatamente esse caminho que
-    -- deixava a configuracao suja.
+    -- ALWAYS restores, even when the assertion fails.
     cluster.config = real
-    assert(okTeste, erro)
-    assert(cluster.config == real, "o self-check nao devolveu a leitura de configuracao")
+    assert(okTest, errText)
+    assert(cluster.config == real, "the self-check did not restore the settings reader")
 
-    -- Diferenca entre dois inventarios: o que mandar e o que sobra.
-    local meu = { ["/startup.lua"] = "aaa", ["/os/a.lua"] = "bbb", ["/os/b.lua"] = "ccc" }
-    local dele = { ["/startup.lua"] = "aaa", ["/os/a.lua"] = "XXX", ["/os/velho.lua"] = "zzz" }
-    local mandar, sobrando = cluster.diferenca(meu, dele)
-    assert(table.concat(mandar, " ") == "/os/a.lua /os/b.lua",
-        "diferenca errada: " .. table.concat(mandar, " "))
-    assert(table.concat(sobrando, " ") == "/os/velho.lua", "nao achou o arquivo que sobra")
+    -- Difference between two inventories: what to send and what is left over.
+    local mine = { ["/startup.lua"] = "aaa", ["/os/a.lua"] = "bbb", ["/os/b.lua"] = "ccc" }
+    local theirs = { ["/startup.lua"] = "aaa", ["/os/a.lua"] = "XXX", ["/os/old.lua"] = "zzz" }
+    local toSend, leftover = cluster.diff(mine, theirs)
+    assert(table.concat(toSend, " ") == "/os/a.lua /os/b.lua",
+        "wrong diff: " .. table.concat(toSend, " "))
+    assert(table.concat(leftover, " ") == "/os/old.lua", "did not find the leftover file")
 
-    -- Pacote que so' o mestre tem nao vai; pacote que so' o no tem nao e' sobra; e o que os
-    -- dois tem se atualiza como qualquer arquivo.
-    local pm, ps = cluster.diferenca({ ["/os/apps/geo.lua"] = "1", ["/os/apps/turtle.lua"] = "2" },
-        { ["/os/apps/reactor.lua"] = "1", ["/os/lib/powah.lua"] = "1", ["/os/apps/turtle.lua"] = "1" })
-    assert(table.concat(pm, " ") == "/os/apps/turtle.lua", "pacote mal espalhado: " .. table.concat(pm, " "))
-    assert(#ps == 0, "pacote do no virou sobra: " .. table.concat(ps, " "))
+    -- Equal files stay out of the list: updating an up-to-date node must send nothing.
+    assert(#select(1, cluster.diff(mine, mine)) == 0, "sent a file to a node that was already identical")
 
-    -- Igual nao entra na lista: atualizar um no ja em dia nao pode mandar nada.
-    assert(#select(1, cluster.diferenca(meu, meu)) == 0, "mandou arquivo para um no ja igual")
+    -- And startup.lua goes LAST, always. Half a startup means walking to the block in the world.
+    local m2 = cluster.diff({ ["/startup.lua"] = "1", ["/os/z.lua"] = "1", ["/os/a.lua"] = "1" }, {})
+    assert(m2[#m2] == "/startup.lua", "startup.lua must be last, got " .. tostring(m2[#m2]))
+    assert(m2[1] == "/os/a.lua", "the rest stays in alphabetical order")
 
-    -- E o startup.lua vai por ULTIMO, sempre. Se a transferencia morrer no meio, o no
-    -- continua bootando: meio startup gravado exige ir ate' o bloco no mundo.
-    local m2 = cluster.diferenca({ ["/startup.lua"] = "1", ["/os/z.lua"] = "1", ["/os/a.lua"] = "1" }, {})
-    assert(m2[#m2] == "/startup.lua", "startup.lua tem de ser o ultimo, veio " .. tostring(m2[#m2]))
-    assert(m2[1] == "/os/a.lua", "o resto continua em ordem alfabetica")
+    -- Deleting over the network is the only destructive thing here, so the rule is tested closely.
+    assert(cluster.canDelete("/os/apps/old.lua") == "/os/apps/old.lua", "refused a legitimate path")
+    assert(cluster.canDelete("os/apps/old.lua") == "/os/apps/old.lua", "it also works without the leading slash")
+    assert(cluster.canDelete("/startup.lua") == false, "deleting the boot file would leave the node unreachable")
+    assert(cluster.canDelete("/home/photo.nfp") == false, "the person's files are never deleted")
+    assert(cluster.canDelete("/os/var/log/kernel.log") == false, "/os/var is runtime state")
+    assert(cluster.canDelete("/os/var") == false, "nor the whole of /os/var")
+    assert(cluster.canDelete("/os") == false, "never the whole of /os")
+    assert(cluster.canDelete("/") == false, "never the root")
+    assert(cluster.canDelete("") == false, "empty is not a path")
+    assert(cluster.canDelete(nil) == false, "nil is not a path")
+    assert(cluster.canDelete(42) == false, "a number is not a path")
+    -- Escaping with ".." is the classic way: fs.combine resolves it before the rule looks.
+    assert(cluster.canDelete("/os/../home/x") == false, "escaped /os through ..")
+    assert(cluster.canDelete("/os/apps/../../startup.lua") == false, "reached the boot file through ..")
+    assert(cluster.canDelete("/os/apps/../var/log/x") == false, "reached /os/var through ..")
 
-    -- Apagar por rede e' a unica coisa destrutiva aqui, entao a regra e' cobrada de perto.
-    assert(cluster.podeApagar("/os/apps/velho.lua") == "/os/apps/velho.lua", "recusou caminho legitimo")
-    assert(cluster.podeApagar("os/apps/velho.lua") == "/os/apps/velho.lua", "sem barra na frente tambem vale")
-    assert(cluster.podeApagar("/startup.lua") == false, "apagar o boot deixaria o no inalcancavel")
-    assert(cluster.podeApagar("/home/foto.nfp") == false, "os arquivos da pessoa nao se apagam")
-    assert(cluster.podeApagar("/os/var/log/kernel.log") == false, "/os/var e' estado de execucao")
-    assert(cluster.podeApagar("/os/var") == false, "/os/var inteiro tambem nao")
-    assert(cluster.podeApagar("/os") == false, "o /os inteiro nunca")
-    assert(cluster.podeApagar("/") == false, "a raiz nunca")
-    assert(cluster.podeApagar("") == false, "vazio nao e' caminho")
-    assert(cluster.podeApagar(nil) == false, "nil nao e' caminho")
-    assert(cluster.podeApagar(42) == false, "numero nao e' caminho")
-    -- Escapar por ".." e o jeito classico: o fs.combine resolve antes de a regra olhar.
-    assert(cluster.podeApagar("/os/../home/x") == false, "escapou do /os por ..")
-    assert(cluster.podeApagar("/os/apps/../../startup.lua") == false, "chegou no boot por ..")
-    assert(cluster.podeApagar("/os/apps/../var/log/x") == false, "chegou no /os/var por ..")
-
-    -- A batida diz o basico sobre este computador, sem precisar de rede.
-    local b2 = cluster.batida()
-    assert(b2.name and b2.name ~= "", "a batida precisa de nome")
-    assert(b2.kind == "computador" or b2.kind == "turtle" or b2.kind == "pocket",
-        "tipo estranho: " .. tostring(b2.kind))
-    assert(type(b2.free) == "number", "a batida tem de dizer o espaco livre")
+    -- The heartbeat says the basics about this computer, with no network needed.
+    local b2 = cluster.heartbeat()
+    assert(b2.name and b2.name ~= "", "the heartbeat needs a name")
+    assert(b2.kind == "computer" or b2.kind == "turtle" or b2.kind == "pocket",
+        "unexpected kind: " .. tostring(b2.kind))
+    assert(type(b2.free) == "number", "the heartbeat must report the free space")
 
     return true
 end

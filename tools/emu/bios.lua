@@ -1,12 +1,12 @@
--- BIOS do emulador headless (roda em fengari/Lua 5.3, mas expoe a API do CC:Tweaked ~1.101).
--- Reimplementa: term, window, colors/colours, keys, textutils, settings, os, fs, parallel, paintutils (min),
--- peripheral/rednet/redstone/http (stubs), read/print/write/printError/sleep.
+-- BIOS of the headless emulator (runs on fengari/Lua 5.3 but exposes the CC:Tweaked ~1.101 API).
+-- Reimplements: term, window, colors/colours, keys, textutils, settings, os, fs, parallel,
+-- paintutils (minimal), peripheral/rednet/redstone/http (stubs), read/print/write/printError/sleep.
 local host = host
 local W, H = host.opts.width, host.opts.height
 
 unpack = table.unpack
 loadstring = load
-_HOST = "ComputerCraft 1.101.1 (Emulador Mosaic)"
+_HOST = "ComputerCraft 1.101.1 (Mosaic emulator)"
 _CC_DEFAULT_SETTINGS = ""
 if host.opts.pocket then pocket = {} end
 
@@ -27,7 +27,8 @@ function colors.subtract(c, ...) c = math.floor(c) for _, d in ipairs({ ... }) d
 function colors.test(c, d) return (math.floor(c) & math.floor(d)) == math.floor(d) end
 colours = colors
 
--- ---------------------------------------------------------------- keys (codigos GLFW como no CC 1.13+)
+-- ---------------------------------------------------------------- keys (GLFW codes, as in CC
+-- 1.13+)
 keys = { space = 32, apostrophe = 39, comma = 44, minus = 45, period = 46, slash = 47, semicolon = 59, equals = 61,
     leftBracket = 91, backslash = 92, rightBracket = 93, grave = 96, escape = 256, enter = 257, tab = 258,
     backspace = 259, insert = 260, delete = 261, right = 262, left = 263, down = 264, up = 265, pageUp = 266,
@@ -37,7 +38,7 @@ for i = 0, 9 do keys[tostring(i)] = 48 + i end
 for i = 0, 25 do keys[string.char(97 + i)] = 65 + i end
 function keys.getName(code) for k, v in pairs(keys) do if v == code then return k end end return nil end
 
--- ---------------------------------------------------------------- terminal nativo
+-- ---------------------------------------------------------------- native terminal
 local function makeBuffer(w, h)
     local b = { w = w, h = h, text = {}, fg = {}, bg = {} }
     for y = 1, h do
@@ -242,7 +243,7 @@ function window.create(parent, x, y, w, h, visible)
             for ly = 1, math.min(h, nh) do
                 blitInto(nb, 1, ly, buf.text[ly]:sub(1, nw), buf.fg[ly]:sub(1, nw), buf.bg[ly]:sub(1, nw))
             end
-            -- preenche area nova com a cor de fundo atual
+            -- fill the new area with the current background colour
             for ly = 1, nh do
                 if ly > h then
                     nb.bg[ly] = string.rep(colors.toBlit(bc), nw)
@@ -261,7 +262,7 @@ function window.create(parent, x, y, w, h, visible)
     return win
 end
 
--- ---------------------------------------------------------------- write/print (como bios.lua)
+-- ---------------------------------------------------------------- write/print (as in bios.lua)
 function write(sText)
     sText = tostring(sText)
     local w, h = term.getSize()
@@ -293,7 +294,7 @@ function write(sText)
     for _ = 1, nl do newLine() end
     return nLinesPrinted
 end
--- versao mais fiel: trata \n na ordem correta
+-- closer to the original: handles \n in the right order
 function write(sText)
     sText = tostring(sText)
     local w, h = term.getSize()
@@ -342,7 +343,7 @@ function printError(...)
     term.setTextColor(old)
 end
 
--- ---------------------------------------------------------------- os / eventos
+-- ---------------------------------------------------------------- os / events
 local queue, timers, nextTimer, clock = {}, {}, 1, 0
 local eventsSeen = 0
 os.pullEventRaw = function(filter) return coroutine.yield(filter) end
@@ -380,9 +381,9 @@ function os.run(env, path, ...)
     if not fn then printError(err) return false end
     local ok, e = pcall(fn, ...)
     if not ok then
-        -- Guarda a mensagem para quem chamou poder relatar. O printError vai para o terminal
-        -- EMULADO, e um script que redirecionou o terminal antes de estourar levava o proprio
-        -- erro junto: a tela final saia em branco e o emulador dizia que deu tudo certo.
+        -- Keeps the message so the caller can report it. printError goes to the EMULATED terminal,
+        -- and a script that had redirected the terminal before crashing took its own error with it:
+        -- the final screen came out blank and the emulator claimed success.
         os.lastRunError = e
         if e ~= nil and e ~= "" then printError(e) end
         return false
@@ -761,10 +762,10 @@ rednet = { open = function() error("No such modem: nil", 2) end, close = functio
     send = function() return false end, broadcast = function() end, receive = function() return nil end,
     host = function() end, unhost = function() end, lookup = function() return nil end, run = function() end, CHANNEL_BROADCAST = 65535 }
 http = { checkURL = function() return true end, checkURLAsync = function() return true end,
-    get = function() return nil, "Emulador sem rede" end, post = function() return nil, "Emulador sem rede" end,
-    request = function(url) os.queueEvent("http_failure", type(url) == "table" and url.url or url, "Emulador sem rede") end,
-    websocket = function() return false, "Emulador sem rede" end,
-    websocketAsync = function(url) os.queueEvent("websocket_failure", url, "Emulador sem rede") end }
+    get = function() return nil, "The emulator has no network" end, post = function() return nil, "The emulator has no network" end,
+    request = function(url) os.queueEvent("http_failure", type(url) == "table" and url.url or url, "The emulator has no network") end,
+    websocket = function() return false, "The emulator has no network" end,
+    websocketAsync = function(url) os.queueEvent("websocket_failure", url, "The emulator has no network") end }
 paintutils = {}
 function paintutils.parseImage(data)
     local img = {}
@@ -806,25 +807,19 @@ paintutils.drawFilledBox = function() end
 gps = { locate = function() return nil end }
 help = { path = function() return "/rom/help" end, lookup = function() return nil end, topics = function() return {} end }
 disk = { isPresent = function() return false end }
--- bit32 do Lua 5.2, que e' o que o CC:Tweaked oferece. As tres primeiras sao VARIADICAS la',
--- e antes aqui elas aceitavam dois argumentos e ignoravam o resto em silencio: um sha1, que
--- faz bxor(a,b,c,d), calculava errado sem erro nenhum e o teste passava assim mesmo.
--- Faltavam tambem lrotate e extract, que o CC tem.
--- bit32 do Lua 5.2, que e' o que o CC:Tweaked oferece.
+-- bit32 from Lua 5.2, which is what CC:Tweaked offers.
 --
--- Duas armadilhas moraram aqui. A primeira: band/bor/bxor sao VARIADICAS no CC, e a versao
--- antiga aceitava dois argumentos e ignorava o resto CALADA - um sha1 que faz
--- bxor(a,b,c,d) calculava errado e nenhum teste reclamava. A segunda: o Lua daqui recusa
--- operador de bit em float ("no integer representation"), enquanto no CC todo numero e'
--- double e o bit32 converte sozinho.
+-- Two traps lived here. First: band/bor/bxor are VARIADIC in CC, and the old version took two
+-- arguments and SILENTLY ignored the rest, so a sha1 doing bxor(a,b,c,d) was wrong and no test
+-- complained. Second: this Lua refuses bit operators on floats ("no integer representation"), while
+-- in CC every number is a double and bit32 converts by itself.
 --
--- Por isso tudo abaixo e' ARITMETICA pura, sem operador de bit: assim funciona com float,
--- que e' exatamente o que o codigo do jogo passa. E' mais lento e nao importa - isto roda
--- so' no self-check.
+-- That is why everything below is pure ARITHMETIC, with no bit operators. Slower, and it does not
+-- matter: it only runs in the self-check.
 local P = {}
 for i = 0, 32 do P[i] = 2 ^ i end
 local function u32(x) return math.floor(x) % P[32] end
-local function porBit(f)
+local function byBit(f)
     return function(...)
         local n = select("#", ...)
         if n == 0 then return f(1, 1) == 1 and P[32] - 1 or 0 end
@@ -843,9 +838,9 @@ local function porBit(f)
     end
 end
 bit32 = bit32 or {
-    band = porBit(function(a, b) return (a == 1 and b == 1) and 1 or 0 end),
-    bor = porBit(function(a, b) return (a == 1 or b == 1) and 1 or 0 end),
-    bxor = porBit(function(a, b) return (a ~= b) and 1 or 0 end),
+    band = byBit(function(a, b) return (a == 1 and b == 1) and 1 or 0 end),
+    bor = byBit(function(a, b) return (a == 1 or b == 1) and 1 or 0 end),
+    bxor = byBit(function(a, b) return (a ~= b) and 1 or 0 end),
     bnot = function(a) return P[32] - 1 - u32(a) end,
     lshift = function(a, n) return (u32(a) * P[n % 32]) % P[32] end,
     rshift = function(a, n) return math.floor(u32(a) / P[n % 32]) end,
@@ -862,12 +857,12 @@ bit32 = bit32 or {
         if n == 0 then return a end
         return (a * P[n]) % P[32] + math.floor(a / P[32 - n])
     end,
-    extract = function(a, campo, largura)
-        return math.floor(u32(a) / P[campo]) % P[largura or 1]
+    extract = function(a, field, width)
+        return math.floor(u32(a) / P[field]) % P[width or 1]
     end,
 }
 
--- ---------------------------------------------------------------- loop principal
+-- ---------------------------------------------------------------- main loop
 local main = coroutine.create(function()
     os.run({}, "/rom/programs/shell.lua")
 end)
@@ -890,7 +885,7 @@ while true do
     if filter == nil or filter == ev[1] or ev[1] == "terminate" then
         local ok, res = coroutine.resume(main, table.unpack(ev, 1, ev.n))
         if not ok then
-            host.stderr("=== ERRO NO COMPUTADOR ===\n" .. tostring(res) .. "\n" .. (debug.traceback(main) or ""))
+            host.stderr("=== COMPUTER ERROR ===\n" .. tostring(res) .. "\n" .. (debug.traceback(main) or ""))
             host.stderr(term.screenText())
             host.exit(2)
         end
@@ -902,13 +897,13 @@ while true do
     end
     ev = nextEvent()
     if not ev then
-        host.stderr("=== DEADLOCK: sem eventos e sem timers (filtro=" .. tostring(filter) .. ") ===")
+        host.stderr("=== DEADLOCK: no events and no timers (filter=" .. tostring(filter) .. ") ===")
         host.stderr(term.screenText())
         host.exit(3)
     end
     eventsSeen = eventsSeen + 1
     if eventsSeen > host.opts.maxEvents then
-        host.stderr("=== limite de eventos atingido ===")
+        host.stderr("=== event limit reached ===")
         host.stderr(term.screenText())
         host.exit(4)
     end

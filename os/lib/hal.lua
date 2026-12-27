@@ -1,8 +1,8 @@
--- HAL: acesso pratico a perifericos, com nomes do Advanced Peripherals 0.7 (Minecraft 1.16.5).
+-- HAL: practical access to peripherals, with Advanced Peripherals 0.7 names (Minecraft 1.16.5).
 -- `local hal = mosaic.lib("hal")`
 local hal = {}
 
--- Nomes de tipo por categoria. A primeira que existir e usada.
+-- Type names per category. The first one that exists is used.
 hal.types = {
     chatBox = { "chatBox" },
     playerDetector = { "playerDetector" },
@@ -24,7 +24,7 @@ hal.types = {
     printer = { "printer" },
 }
 
--- Procura um periferico por apelido (ver hal.types) ou pelo tipo cru.
+-- Finds a peripheral by nickname (see hal.types) or by raw type.
 function hal.find(kind)
     local names = hal.types[kind] or { kind }
     for _, t in ipairs(names) do
@@ -45,7 +45,7 @@ end
 
 function hal.has(kind) return hal.find(kind) ~= nil end
 
--- Lista tudo que esta conectado: { {name=, type=, methods=n}, ... }
+-- Lists everything connected: { {name=, type=, methods=n}, ... }
 function hal.list()
     local out = {}
     for _, name in ipairs(peripheral.getNames()) do
@@ -61,9 +61,9 @@ function hal.list()
     return out
 end
 
--- ---------------------------------------------------------------- energia
--- Funciona com energyDetector (AP), celulas Powah/Mekanism e qualquer bloco
--- com a interface generica energy_storage do CC:T.
+-- ---------------------------------------------------------------- energy
+-- Works with energyDetector (AP), Powah/Mekanism cells and any block with CC:T's generic
+-- energy_storage interface.
 function hal.energy(target)
     local p = target
     if type(p) == "string" then p = peripheral.wrap(p) end
@@ -80,9 +80,9 @@ function hal.energy(target)
     return info
 end
 
--- ---------------------------------------------------------------- inventarios
--- Soma os itens de todos os inventarios conectados (ou de um especifico).
--- Devolve { ["minecraft:iron_ingot"] = { count = 12, name = ..., display = ... }, ... }
+-- ---------------------------------------------------------------- inventories
+-- Adds up the items of every connected inventory (or of a given one). Returns {
+-- ["minecraft:iron_ingot"] = { count = 12, name = ..., display = ... }, ... }
 function hal.items(source)
     local invs = {}
     if source then
@@ -108,14 +108,14 @@ function hal.items(source)
     return totals
 end
 
--- Total de um item em todos os inventarios.
+-- Total of one item across every inventory.
 function hal.countItem(name)
     local t = hal.items()
     return t[name] and t[name].count or 0
 end
 
 -- ---------------------------------------------------------------- ME / RS bridge
--- Interface unica para Applied Energistics (meBridge) e Refined Storage (rsBridge).
+-- One interface for Applied Energistics (meBridge) and Refined Storage (rsBridge).
 function hal.storage()
     local bridge, kind = hal.find("meBridge")
     if bridge then kind = "me" else bridge, kind = hal.find("rsBridge"), "rs" end
@@ -140,18 +140,18 @@ function hal.storage()
     return s
 end
 
--- ---------------------------------------------------------------- chat / jogadores
+-- ---------------------------------------------------------------- chat / players
 function hal.chat(message, prefix)
     local box = hal.find("chatBox")
-    if not box then return false, "sem chatBox conectado" end
+    if not box then return false, "no chatBox connected" end
     return box.sendMessage(message, prefix or "Mosaic")
 end
 
 function hal.chatTo(player, message, prefix)
     local box = hal.find("chatBox")
-    if not box then return false, "sem chatBox conectado" end
+    if not box then return false, "no chatBox connected" end
     if box.sendMessageToPlayer then return box.sendMessageToPlayer(message, player, prefix or "Mosaic") end
-    return false, "chatBox sem sendMessageToPlayer"
+    return false, "chatBox has no sendMessageToPlayer"
 end
 
 function hal.players()
@@ -167,7 +167,7 @@ function hal.playersNear(range)
 end
 
 -- ---------------------------------------------------------------- redstone
--- Aceita lados do computador ("top") ou um redstoneIntegrator conectado.
+-- Takes computer sides ("top") or a connected redstoneIntegrator.
 function hal.setRedstone(side, on, integrator)
     if integrator then
         local p = type(integrator) == "string" and peripheral.wrap(integrator) or integrator
@@ -193,13 +193,11 @@ function hal.pulse(side, secs)
     hal.setRedstone(side, false)
 end
 
--- ---------------------------------------------------------------- monitores
+-- ---------------------------------------------------------------- monitors
 
--- Todos os monitores, COM o nome e o tamanho atual.
---
--- O nome e' obrigatorio para multi-tela: e' ele que vem no `monitor_touch` e no
--- `peripheral_detach`, e e' por ele que se sabe qual app esta em qual parede. Por isso nao
--- da para usar `hal.findAll`: ele devolve os objetos e perde o nome.
+-- Every monitor, WITH its name and current size. The name is what comes in `monitor_touch` and
+-- `peripheral_detach`, and it tells which app is on which wall. That is why `hal.findAll` cannot be
+-- used: it loses the name.
 function hal.monitors()
     local out = {}
     if not peripheral then return out end
@@ -208,7 +206,7 @@ function hal.monitors()
     for _, name in ipairs(names) do
         if peripheral.getType(name) == "monitor" then
             local m = peripheral.wrap(name)
-            -- Monitor quebrado no jogo entre o getNames e o wrap: some da lista, nao estoura.
+            -- A monitor broken in the game between getNames and wrap: leave it out, do not crash.
             local okSize, w, h = pcall(function() return m.getSize() end)
             if m and okSize then
                 out[#out + 1] = { name = name, p = m, w = w, h = h }
@@ -218,21 +216,19 @@ function hal.monitors()
     return out
 end
 
--- Maior escala de texto que ainda deixa o conteudo caber: texto grande se le de longe, mas
--- nao pode espremer o que esta escrito.
---
--- Veio do apps/reactor.lua, onde a politica foi decidida medindo no servidor: um monitor
--- 2x2 so' serve a 0,5 (36x10); um maior aguenta 1 e fica bem mais legivel de longe.
+-- The largest text scale that still fits the content: large text reads from afar, but must not
+-- squeeze what is written. Measured on the server: a 2x2 monitor only works at 0.5 (36x10); a
+-- larger one takes 1 and reads much better from afar.
 function hal.fitMonitor(m, minW, minH, wideW)
     minW, minH = minW or 26, minH or 8
-    -- Se a escala menor render uma tela larga, ela vence: e' a unica que abre layout de duas
-    -- colunas. Texto menor, mas muito mais informacao na parede.
+    -- If the smallest scale gives a wide screen, it wins: the only one that allows a two-column
+    -- layout.
     if wideW then
         local ok = pcall(m.setTextScale, 0.5)
         if ok and select(1, m.getSize()) >= wideW then return 0.5 end
     end
-    -- Senao, a MAIOR escala que ainda deixa caber: num monitor pequeno vale mais ler de
-    -- longe do que espremer.
+    -- Otherwise the LARGEST scale that still fits: on a small monitor, reading from afar beats
+    -- squeezing.
     for _, s in ipairs({ 5, 4, 3, 2, 1.5, 1, 0.5 }) do
         if pcall(m.setTextScale, s) then
             local mw, mh = m.getSize()
@@ -243,7 +239,7 @@ function hal.fitMonitor(m, minW, minH, wideW)
     return 0.5
 end
 
--- Prepara um monitor: escala, limpa e devolve o objeto.
+-- Prepares a monitor: scale, clear, and returns the object.
 function hal.monitor(scale, name)
     local mon = name and peripheral.wrap(name) or peripheral.find("monitor")
     if not mon then return nil end
@@ -255,7 +251,7 @@ function hal.monitor(scale, name)
     return mon
 end
 
--- ---------------------------------------------------------------- ambiente
+-- ---------------------------------------------------------------- environment
 function hal.environment()
     local d = hal.find("environmentDetector")
     if not d then return nil end
@@ -273,12 +269,12 @@ function hal.environment()
     return env
 end
 
--- ---------------------------------------------------------------- drives (disquete)
--- Devolve um item por drive de disquete, esteja ele vazio ou nao. `mount` e' onde o CC
--- montou o disquete (/disk, /disk2, ...), que e' o que a barra lateral do Arquivos abre.
+-- ---------------------------------------------------------------- drives (floppy)
+-- Returns one item per disk drive, empty or not. `mount` is where CC mounted the disk (/disk,
+-- /disk2, ...), which is what the Files sidebar opens.
 --
--- A API `disk` nao existe no emulador em JS a nao ser como esboco: teste disquete no
--- CraftOS-PC ou no jogo, nunca no `tools/test.js`.
+-- The `disk` API is only a stub in the JS emulator: test disks on CraftOS-PC or in the game, never
+-- in `tools/test.js`.
 function hal.drives()
     local out = {}
     if not disk then return out end
@@ -295,7 +291,7 @@ function hal.drives()
                 d.hasAudio = try(disk.hasAudio) or false
                 d.label = try(disk.getLabel)
                 if not d.label or d.label == "" then
-                    d.label = d.hasAudio and "Disco de musica" or ("Disquete " .. tostring(d.id or "?"))
+                    d.label = d.hasAudio and "Music disc" or ("Floppy " .. tostring(d.id or "?"))
                 end
             end
             out[#out + 1] = d

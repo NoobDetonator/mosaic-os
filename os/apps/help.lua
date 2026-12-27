@@ -1,7 +1,7 @@
--- Ajuda: le os documentos de /os/docs.
+-- Help: reads the guides in /os/docs.
 --
--- Markdown simples: titulo (#), lista (- ou 1.), tabela e codigo entre cercas de tres crases.
--- Codigo sai como esta no arquivo: quebrado no meio, ele nao serve para copiar.
+-- Simple Markdown: headings (#), lists (- or 1.), tables and code between triple backtick fences.
+-- Code comes out exactly as in the file: broken in the middle it could not be copied.
 local ui = mosaic.ui
 local theme = mosaic.theme
 local fsx = mosaic.lib("fsx")
@@ -9,7 +9,7 @@ local draw = mosaic.require("kernel.draw")
 
 local DIR = "/os/docs"
 local f = ui.form()
-local doc                       -- o arquivo aberto; nil = indice
+local doc                       -- the open file; nil = index
 local lines, scroll = {}, 0
 
 local function titleOf(name)
@@ -23,15 +23,15 @@ for _, name in ipairs(fs.isDir(DIR) and fs.list(DIR) or {}) do
 end
 
 local bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Indice", onClick = function() f.index() end },
+    { text = "&Index", onClick = function() f.index() end },
 } })
 local status = f:add(ui.status { above = bar })
 local list = f:add(ui.list { x = 1, y = 1, w = "fill", fillTo = status, items = docs, activateOnClick = true,
-    empty = "Nenhum guia em /os/docs. O Atualizar OS baixa de novo.",
+    empty = "No guides in /os/docs. Update OS downloads them again.",
     onActivate = function(_, item) f.open(item.file) end })
 
--- As linhas de um paragrafo se juntam antes de quebrar: o arquivo e' escrito em 70 colunas, e a
--- janela tem outra largura. Linha de tabela vira item: "| a | b |" -> "- a: b".
+-- Lines of a paragraph are joined before wrapping: the file is written at 70 columns and the window
+-- has another width. A table row becomes an item: "| a | b |" -> "- a: b".
 local function layoutDoc()
     lines = {}
     local w, code = list.w - 3, false
@@ -59,7 +59,7 @@ local function layoutDoc()
             heading = true
             flush()
         elseif cells and cells:match("^[%s%-|:]+$") then
-            para = nil                       -- a linha de cima era so' o cabecalho da tabela
+            para = nil                       -- the line above was only the table header
         elseif cells then
             start((cells:gsub("%s*|%s*", ": ", 1):gsub("%s*|%s*", ", ")), "- ")
         elseif bullet then
@@ -79,7 +79,7 @@ end
 local function scrollTo(n)
     scroll = math.max(0, math.min(n, #lines - list.h))
     local seen = math.min(100, math.floor((scroll + list.h) / math.max(1, #lines) * 100))
-    status.text = " Setas e roda rolam  |  " .. seen .. "%"
+    status.text = " Arrows and wheel scroll  |  " .. seen .. "%"
     f.dirty = true
 end
 
@@ -97,8 +97,8 @@ function f.index()
     list.visible = true
     bar.buttons[1].disabled = true
     f:setFocus(list)
-    mosaic.setTitle(nil, "Ajuda")
-    status.text = " " .. #docs .. " guias. Clique para ler."
+    mosaic.setTitle(nil, "Help")
+    status.text = " " .. #docs .. " guides. Click one to read."
     f.dirty = true
 end
 

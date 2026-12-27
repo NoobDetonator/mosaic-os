@@ -1,0 +1,33 @@
+Mosaic bench - screen 51x19 (102 x 57 sub-pixels)
+
+open the desktop                    118.00 ms
+open the Files app                   17.00 ms
+compositor frame (2 windows)          0.23 ms  (0.23 to 0.24)
+unchanged frame (diff only)           0.26 ms  (0.23 to 0.28)
+icon already cached                   0.01 ms  (0.01 to 0.01)
+icon built from scratch               0.45 ms  (0.35 to 0.50)
+full-screen canvas (fromImage)        1.80 ms  (1.70 to 2.20)
+rasterised vector (6x4 cells)         0.10 ms  (0.10 to 0.15)
+one kernel step (empty event)         0.10 ms  (0.09 to 0.11)
+  (canvas 51x15 cells = 4590 points)
+3D: clear (canvas + zbuf)             0.23 ms  (0.20 to 0.27)
+3D: canvas:render (the output)        0.66 ms  (0.65 to 0.68)
+3D: cube 12 tri, clear+draw           0.36 ms  (0.34 to 0.39)
+  (grid 7x7: 98 triangles)
+3D: grid 7x7, clear+draw              0.40 ms  (0.40 to 0.45)
+  (grid 22x22: 968 triangles)
+3D: grid 22x22, clear+draw            1.95 ms  (1.80 to 2.25)
+  (grid 71x71: 10082 triangles)
+3D: grid 71x71, clear+draw           17.80 ms  (17.65 to 19.35)
+  (circle 15: 828 triangles)
+3D: solid circle 15                   1.50 ms  (1.45 to 1.50)
+  (hollow sphere 15: 3768 tri, 530 blocks, dropped 0)
+3D: hollow sphere 15                  6.70 ms  (6.60 to 7.10)
+3D: hollow sphere 15, no culling      8.40 ms  (8.20 to 9.50)
+3D: build the sphere mesh             5.00 ms  (4.40 to 5.40)
+3D: frame with a new canvas and fr    2.50 ms  (2.50 to 2.75)
+3D: frame reusing both                2.25 ms  (2.15 to 2.35)
+  (chunk of 16384 bytes = 131072 samples = 2.7 s of sound)
+audio: decode one DFPWM chunk        58.80 ms  (53.80 to 60.20)
+
+For reference: one Minecraft tick is 50 ms.

@@ -1,15 +1,14 @@
 #!/usr/bin/env node
-// Converte SVG para o formato vetorial do Mosaic (os/lib/vector.lua).
+// Converts SVG to the Mosaic vector format (os/lib/vector.lua).
 //
-//   node tools/svg.js <arquivo.svg> [...]     grava em os/share/vectors/<nome>.lua
+//   node tools/svg.js <file.svg> [...]     writes os/share/vectors/<name>.lua
 //
-// Le um pedaco do SVG: viewBox, rect, circle, ellipse, polygon, polyline e path com
-// M/L/H/V/Z (maiusculo e minusculo). NAO le transform, curva de Bezier, grupo aninhado,
-// gradiente nem espessura de traco. Se o desenho usar isso, achate no editor antes:
-// no Inkscape, "Caminho > Objeto para caminho" e "Desagrupar" resolvem quase tudo.
+// Reads part of SVG: viewBox, rect, circle, ellipse, polygon, polyline and path with M/L/H/V/Z
+// (upper and lower case). Does NOT read transforms, Bezier curves, nested groups, gradients or
+// stroke width. If the drawing uses those, flatten it in the editor first: in Inkscape, "Path >
+// Object to Path" and "Ungroup" solve almost everything.
 //
-// Isso e de proposito: um leitor completo de SVG e um projeto por si so, e o Mosaic so
-// precisa de figuras chapadas para logo, marca e grafico.
+// That is on purpose: Mosaic only needs flat shapes for logos, marks and charts.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -49,10 +48,10 @@ function fillOf(tag) {
     const m = /fill\s*:\s*([^;]+)/.exec(style);
     if (m) return color(m[1]);
   }
-  return 'f';   // sem fill declarado, o SVG pinta de preto
+  return 'f';   // with no fill declared, SVG paints black
 }
 
-// "d" do path vira a lista { "M", x, y, "L", x, y, ..., "Z" } que os/lib/vector le.
+// The path "d" becomes the list { "M", x, y, "L", x, y, ..., "Z" } that os/lib/vector reads.
 function parsePath(d) {
   const out = [];
   const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e-?\d+)?/g) || [];
@@ -67,7 +66,7 @@ function parsePath(d) {
       y = cmd === 'm' ? y + ny : ny;
       sx = x; sy = y;
       out.push('M', x, y);
-      cmd = cmd === 'm' ? 'l' : 'L';   // numeros extras depois de M contam como L, igual no SVG
+      cmd = cmd === 'm' ? 'l' : 'L';   // extra numbers after M count as L, as in SVG
     } else if (cmd === 'L' || cmd === 'l') {
       const nx = num(), ny = num();
       x = cmd === 'l' ? x + nx : nx;
@@ -85,7 +84,7 @@ function parsePath(d) {
       out.push('Z');
       x = sx; y = sy;
     } else {
-      while (i < tokens.length && !/[a-zA-Z]/.test(tokens[i])) i++;   // curva: pula os numeros
+      while (i < tokens.length && !/[a-zA-Z]/.test(tokens[i])) i++;   // curve: skip the numbers
     }
   }
   return out;
@@ -102,7 +101,7 @@ function convert(file) {
   const tags = src.match(/<(rect|circle|ellipse|polygon|polyline|path)\b[^>]*>/g) || [];
   for (const tag of tags) {
     const kind = /^<(\w+)/.exec(tag)[1];
-    if (/transform\s*=/.test(tag)) warn.add(`${kind} com transform (ignorado)`);
+    if (/transform\s*=/.test(tag)) warn.add(`${kind} with a transform (ignored)`);
     const fill = fillOf(tag);
     if (!fill) continue;
     if (kind === 'rect') {
@@ -110,7 +109,7 @@ function convert(file) {
     } else if (kind === 'circle') {
       parts.push({ circle: [+attr(tag, 'cx') || 0, +attr(tag, 'cy') || 0, +attr(tag, 'r') || 0], fill });
     } else if (kind === 'ellipse') {
-      warn.add('ellipse virou circulo pelo raio menor');
+      warn.add('ellipse became a circle using the smaller radius');
       parts.push({ circle: [+attr(tag, 'cx') || 0, +attr(tag, 'cy') || 0,
         Math.min(+attr(tag, 'rx') || 0, +attr(tag, 'ry') || 0)], fill });
     } else if (kind === 'polygon' || kind === 'polyline') {
@@ -119,7 +118,7 @@ function convert(file) {
       for (let k = 0; k + 1 < nums.length; k += 2) d.push(k === 0 ? 'M' : 'L', nums[k], nums[k + 1]);
       if (d.length) { d.push('Z'); parts.push({ d, fill }); }
     } else if (kind === 'path') {
-      if (/[cCsSqQtTaA]/.test(attr(tag, 'd') || '')) warn.add('path com curva (so os trechos retos entram)');
+      if (/[cCsSqQtTaA]/.test(attr(tag, 'd') || '')) warn.add('path with a curve (only the straight parts are kept)');
       const d = parsePath(attr(tag, 'd') || '');
       if (d.length) parts.push({ d, fill, rule: attr(tag, 'fill-rule') === 'evenodd' ? 'eo' : null });
     }
@@ -130,8 +129,8 @@ function convert(file) {
 function toLua(name, shape) {
   const n = (v) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
   const out = [
-    `-- ${name}: desenho vetorial, convertido de SVG por tools/svg.js.`,
-    '-- As coordenadas vivem na caixa vb; o os/lib/vector escala para o tamanho pedido.',
+    `-- ${name}: vector drawing, converted from SVG by tools/svg.js.`,
+    '-- Coordinates live in the vb box; os/lib/vector scales them to the requested size.',
     'return {',
     `    vb = { ${shape.box.map(n).join(', ')} },`,
   ];
@@ -150,21 +149,21 @@ function toLua(name, shape) {
 
 const files = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 if (!files.length) {
-  console.error('uso: node tools/svg.js <arquivo.svg> [...]');
+  console.error('usage: node tools/svg.js <file.svg> [...]');
   process.exit(2);
 }
 fs.mkdirSync(OUT, { recursive: true });
 for (const file of files) {
-  if (!fs.existsSync(file)) { console.error(`nao existe: ${file}`); continue; }
+  if (!fs.existsSync(file)) { console.error(`does not exist: ${file}`); continue; }
   const name = path.basename(file).replace(/\.svg$/i, '').toLowerCase().replace(/[^a-z0-9_-]/g, '-');
   const shape = convert(file);
   if (!shape.parts.length) {
-    console.error(`${file}: nenhuma figura com preenchimento. Achate o desenho no editor`);
-    console.error('  (Inkscape: "Caminho > Objeto para caminho" e "Desagrupar").');
+    console.error(`${file}: no filled shape. Flatten the drawing in the editor`);
+    console.error('  (Inkscape: "Path > Object to Path" and "Ungroup").');
     continue;
   }
   const dest = path.join(OUT, name + '.lua');
   fs.writeFileSync(dest, toLua(name, shape));
-  console.log(`${shape.parts.length} figura(s) -> ${path.relative(process.cwd(), dest)}`);
+  console.log(`${shape.parts.length} shape(s) -> ${path.relative(process.cwd(), dest)}`);
   for (const w of shape.warn) console.log(`  aviso: ${w}`);
 }

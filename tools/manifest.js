@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Gera manifest.json: versão + lista de arquivos instaláveis (os/**, startup.lua) com sha1.
+// Generates manifest.json: version + list of installable files (os/**, startup.lua) with sha1.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -8,10 +8,9 @@ const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..');
 const version = fs.readFileSync(path.join(ROOT, 'os', 'version.lua'), 'utf8').match(/version\s*=\s*"([^"]+)"/)[1];
 
-// os/var e' estado de execucao (seeded.json, logs), criado pelo boot no computador e
-// gitignorado aqui. Sem pular, o manifest listava o log que por acaso estivesse na pasta:
-// o arquivo nao existe no GitHub, entao o instalador tomava 404 e contava como falha —
-// e num update ele sobrescreveria o log do proprio usuario.
+// os/var is runtime state (seeded.json, logs), created at boot and gitignored here. Without
+// skipping it the manifest would list whatever log happened to be there: the installer would get a
+// 404, and an update would overwrite the user's own log.
 const SKIP = new Set(['var']);
 
 function walk(dir, out, rel) {
@@ -24,67 +23,48 @@ function walk(dir, out, rel) {
   return out;
 }
 
-// Extras: o que e' bom ter e nao e' o sistema. O computador do jogo tem 1.000.000 bytes de
-// disco no total, o CC cobra minimo de 500 bytes por arquivo E por pasta, e o Mosaic sozinho
-// ja come dois tercos disso. O que esta em packs.json so' entra a pedido: `install reactor`.
-const packs = JSON.parse(fs.readFileSync(path.join(ROOT, 'os', 'share', 'packs.json'), 'utf8'));
-const dePacote = new Set(packs.flatMap((p) => p.files));
-for (const f of dePacote) {
-  if (!fs.existsSync(path.join(ROOT, f))) throw new Error(`packs.json cita ${f}, que nao existe`);
-}
-
 const files = ['startup.lua', ...walk(path.join(ROOT, 'os'), []).map((p) => path.relative(ROOT, p))]
   .map((p) => p.split(path.sep).join('/'))
   .sort()
   .map((rel) => {
     const buf = fs.readFileSync(path.join(ROOT, rel));
-    // CRLF aqui vira hash errado LA'. O .gitattributes guarda tudo em LF, entao o
-    // raw.githubusercontent serve LF - mas o manifest e' gerado do arquivo do disco, e um
-    // editor (ou um script em Windows) que grave CRLF produz um sha1 que nunca vai bater.
-    // No jogo isso aparecia como "Conteudo diverge do manifest" no meio da instalacao.
+    // CRLF here becomes a wrong hash THERE. .gitattributes keeps everything in LF, so
+    // raw.githubusercontent serves LF, but the manifest is generated from the file on disk, and an
+    // editor that writes CRLF produces a sha1 that will never match.
     if (buf.includes('\r\n')) {
-      throw new Error(`${rel} esta com CRLF; o instalador vai recusar o hash. Converta para LF.`);
+      throw new Error(`${rel} has CRLF line endings; the installer will reject its hash. Convert it to LF.`);
     }
     const e = {
       path: rel,
       sha1: crypto.createHash('sha1').update(buf).digest('hex'),
-      // O tamanho vai no manifest para o instalador conferir o espaco ANTES de comecar, em
-      // vez de morrer no meio da lista com "Out of space" e deixar o computador pela metade.
+      // The size goes into the manifest so the installer can check the space BEFORE starting,
+      // instead of dying mid-list with "Out of space" and leaving the computer half installed.
       size: buf.length,
     };
-    if (dePacote.has(rel)) e.optional = true;
-    // Demo novo esquecido fora do packs.json entraria calado no sistema de todo mundo.
-    else if (/^os[/](demos|share[/]models)[/]/.test(rel)) throw new Error(`${rel} nao esta em packs.json`);
     return e;
   });
 
-const manifest = { name: 'Mosaic OS', version, packs, files };
+const manifest = { name: 'Mosaic OS', version, files };
 fs.writeFileSync(path.join(ROOT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-// A soma crua mente para menos: quem manda e' a conta do CC, com o piso de 500 bytes.
-const conta = (list) => list.reduce((t, f) => t + Math.max(500, f.size), 0);
-const base = files.filter((f) => !f.optional);
+// The raw sum understates it: what counts is CC's own accounting, with its 500-byte floor.
+const count = (list) => list.reduce((t, f) => t + Math.max(500, f.size), 0);
 const kb = (n) => (n / 1024).toFixed(0) + ' KB';
-console.log(`manifest.json: v${version}, ${files.length} arquivos`);
-console.log(`  sistema: ${base.length} arquivos, ${kb(conta(base))} no disco do jogo`);
-for (const p of packs) {
-  const seus = files.filter((f) => p.files.includes(f.path));
-  console.log(`  + ${p.id}: ${seus.length} arquivos, ${kb(conta(seus))}`);
-}
-console.log('  o computador do CC tem 977 KB (1.000.000 bytes) no total');
+console.log(`manifest.json: v${version}, ${files.length} files`);
+console.log(`  ${kb(count(files))} on the in-game disk`);
+console.log('  a CC computer has 977 KB (1,000,000 bytes) in total');
 
-// O instalador baixa cada caminho do manifest do raw.githubusercontent. Arquivo que existe
-// aqui mas nao esta versionado da 404 la e conta como falha na instalacao — sem nenhuma
-// pista do motivo. Melhor descobrir agora que no computador do jogo.
+// The installer downloads every manifest path from raw.githubusercontent. A file that exists here
+// but is not tracked gives a 404 there. Better to find out now than on the in-game computer.
 try {
   const tracked = new Set(require('child_process')
     .execSync('git ls-files', { cwd: ROOT, encoding: 'utf8' }).split('\n'));
   const missing = files.map((f) => f.path).filter((p) => !tracked.has(p));
   if (missing.length) {
-    console.error('\nAVISO: no manifest mas fora do git (dariam 404 no instalador):');
+    console.error('\nWARNING: in the manifest but not in git (the installer would get a 404):');
     for (const p of missing) console.error('  ' + p);
     process.exitCode = 1;
   }
 } catch (e) {
-  // Sem git na maquina: segue sem a checagem, nao e' motivo para falhar.
+  // No git on this machine: carry on without the check.
 }

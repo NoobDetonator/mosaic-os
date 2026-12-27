@@ -1,7 +1,8 @@
--- Shell simplificado do emulador: imita o comportamento relevante do rom/programs/shell.lua do CC:T.
--- - Sem argumentos: roda o script inicial (host.opts.script) e depois um prompt interativo.
--- - Com argumentos: executa o programa e sai.
--- - Le `multishell` do proprio ambiente (como o shell real) e chama multishell.setTitle ao rodar programas.
+-- Simplified emulator shell: mimics the relevant behaviour of CC:T's rom/programs/shell.lua.
+-- - No arguments: runs the initial script (host.opts.script) and then an interactive prompt.
+-- - With arguments: runs the program and exits.
+-- - Reads `multishell` from its own environment (like the real shell) and calls multishell.setTitle
+--   when running programs.
 local multishell = multishell
 local parentShell = shell
 local parentTerm = term.current()
@@ -98,19 +99,18 @@ if #tArgs > 0 then
     return
 end
 
--- Shell de topo: roda o script inicial (equivale ao rom/startup.lua) e entra no prompt.
+-- Top-level shell: runs the initial script (like rom/startup.lua) and enters the prompt.
 if not parentShell then
     local script = host.opts.script
-    -- --script aceita argumentos ("/test/debug.lua /os/apps/files.lua"); so o primeiro
-    -- pedaco e' o caminho do arquivo.
+    -- --script takes arguments ("/test/debug.lua /os/apps/files.lua"); only the first piece is the
+    -- file path.
     local ok = true
     if fs.exists(script:match("^%S+") or script) then ok = shell.run(script) end
-    -- se o script terminou, o computador "desliga" (headless)
+    -- if the script finished, the computer "shuts down" (headless)
     if host.opts.show then host.print(term.screenText()) end
-    -- O codigo de saida vinha CRAVADO em 0, e a mensagem de erro ficava presa no terminal
-    -- emulado - invisivel quando o script tinha redirecionado o terminal antes de estourar.
-    -- Script que quebrava parecia sucesso para quem chamava de fora.
-    if not ok then host.print("ERRO no script: " .. tostring(os.lastRunError)) end
+    -- The exit code used to be HARD-CODED to 0 and the error message stayed in the emulated
+    -- terminal, so a crashing script looked like success from the outside.
+    if not ok then host.print("ERROR in the script: " .. tostring(os.lastRunError)) end
     host.exit(ok and 0 or 1)
 end
 

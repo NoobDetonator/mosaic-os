@@ -1,4 +1,4 @@
--- Atalhos de arquivo. `local fsx = mosaic.lib("fsx")`
+-- File helpers. `local fsx = mosaic.lib("fsx")`
 local fsx = {}
 
 function fsx.read(path)
@@ -30,7 +30,7 @@ function fsx.write(path, data)
     local dir = fs.getDir(path)
     if dir ~= "" and not fs.exists(dir) then fs.makeDir(dir) end
     local h = fs.open(path, "w")
-    if not h then return false, "nao consegui escrever em " .. path end
+    if not h then return false, "could not write to " .. path end
     h.write(data)
     h.close()
     return true
@@ -46,7 +46,7 @@ function fsx.append(path, data)
     return true
 end
 
--- Tabela <-> JSON em disco (usados por configs de apps).
+-- Table <-> JSON on disk (used by app settings).
 function fsx.readJSON(path, default)
     local data = fsx.read(path)
     if not data then return default end
@@ -61,7 +61,7 @@ function fsx.writeJSON(path, value)
     return fsx.write(path, s)
 end
 
--- Tabela <-> formato Lua (aceita funcoes nao, mas preserva numeros com precisao).
+-- Table <-> Lua format (no functions, but numbers keep their precision).
 function fsx.readTable(path, default)
     local data = fsx.read(path)
     if not data then return default end
@@ -74,7 +74,7 @@ function fsx.writeTable(path, value)
     return fsx.write(path, textutils.serialise(value))
 end
 
--- Lista com detalhes, pastas primeiro, ordem alfabetica.
+-- Detailed list, folders first, alphabetical order.
 function fsx.listDetailed(dir)
     local out = {}
     if not fs.isDir(dir) then return out end
@@ -93,7 +93,7 @@ function fsx.listDetailed(dir)
     return out
 end
 
--- Tamanho total de uma pasta (recursivo).
+-- Total size of a folder (recursive).
 function fsx.treeSize(path)
     if not fs.isDir(path) then return fs.exists(path) and fs.getSize(path) or 0 end
     local total = 0
@@ -101,7 +101,7 @@ function fsx.treeSize(path)
     return total
 end
 
--- Todos os arquivos abaixo de `path` (recursivo), ignorando /rom por padrao.
+-- Every file below `path` (recursive), ignoring /rom by default.
 function fsx.walk(path, out, includeRom)
     out = out or {}
     if not fs.isDir(path) then out[#out + 1] = path return out end
@@ -114,7 +114,7 @@ function fsx.walk(path, out, includeRom)
     return out
 end
 
--- Nome livre: "copia.lua" -> "copia (2).lua"
+-- Free name: "copy.lua" -> "copy (2).lua"
 function fsx.uniqueName(path)
     if not fs.exists(path) then return path end
     local slash = path:sub(1, 1) == "/" and "/" or ""

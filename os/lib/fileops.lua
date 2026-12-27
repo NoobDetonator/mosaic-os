@@ -1,7 +1,7 @@
--- Operacoes de arquivo e menus de contexto, num lugar so'.
+-- File operations and context menus, in one place.
 --
--- A area de trabalho, a janela de pasta e o Arquivos fazem as mesmas coisas com os mesmos
--- nomes; se cada um tivesse a sua copia, tres menus iguais sairiam do lugar um por vez.
+-- The desktop, the folder window and Files do the same things with the same names; with a copy
+-- each, three equal menus would drift apart one at a time.
 local fsx = require("lib.fsx")
 local shortcut = require("lib.shortcut")
 local clip = require("lib.clip")
@@ -11,7 +11,7 @@ local registry = require("apps.registry")
 local fileops = {}
 fileops.DESKTOP_DIR = registry.DESKTOP_DIR
 
--- Entradas de uma pasta prontas para o ui.iconview ou para uma lista.
+-- Folder entries ready for ui.iconview or for a list.
 local short = {}
 for _, a in ipairs(registry.builtin) do short[a.name] = a.short end
 
@@ -34,23 +34,23 @@ function fileops.open(entry, x, y)
     registry.openFile(entry.path, x, y)
 end
 
--- ---------------------------------------------------------------- acoes
--- Todas devolvem true quando mexeram em disco, para o app saber que precisa recarregar.
+-- ---------------------------------------------------------------- actions
+-- All of them return true when they touched the disk, so the app knows it must reload.
 
 function fileops.newFolder(dir)
     local ui = mosaic.ui
-    local name = ui.prompt("Nome da pasta:", "", "Nova pasta")
+    local name = ui.prompt("Folder name:", "", "New folder")
     if not name or name == "" then return false end
     local path = "/" .. fs.combine(dir, shortcut.sanitize(name))
-    if fs.exists(path) then ui.msgbox("Ja existe algo com esse nome.", "Ops") return false end
+    if fs.exists(path) then ui.msgbox("Something with that name already exists.", "Oops") return false end
     local ok, err = pcall(fs.makeDir, path)
-    if not ok then ui.msgbox(tostring(err), "Erro") return false end
+    if not ok then ui.msgbox(tostring(err), "Error") return false end
     return true
 end
 
 function fileops.newFile(dir)
     local ui = mosaic.ui
-    local name = ui.prompt("Nome do arquivo:", "novo.lua", "Novo arquivo")
+    local name = ui.prompt("File name:", "new.lua", "New file")
     if not name or name == "" then return false end
     local path = "/" .. fs.combine(dir, shortcut.sanitize(name))
     if not fs.exists(path) then fsx.write(path, "") end
@@ -60,69 +60,69 @@ end
 
 function fileops.newShortcut(dir)
     local ui = mosaic.ui
-    local p = ui.prompt("Caminho do programa ou pasta:", "/apps/", "Novo atalho")
+    local p = ui.prompt("Path of the program or folder:", "/apps/", "New shortcut")
     if not p or p == "" then return false end
     local target = "/" .. fs.combine(p, "")
-    if not fs.exists(target) then ui.msgbox("Nao existe: " .. target, "Ops") return false end
-    local sugestao = fs.getName(target):gsub("%.lua$", "")
-    local name = ui.prompt("Nome do atalho:", sugestao, "Novo atalho")
+    if not fs.exists(target) then ui.msgbox("Does not exist: " .. target, "Oops") return false end
+    local suggestion = fs.getName(target):gsub("%.lua$", "")
+    local name = ui.prompt("Shortcut name:", suggestion, "New shortcut")
     if not name or name == "" then return false end
     local made, err = shortcut.create(dir, { name = name, path = target })
-    if not made then ui.msgbox(tostring(err), "Erro") return false end
+    if not made then ui.msgbox(tostring(err), "Error") return false end
     return true
 end
 
 function fileops.rename(entry)
     local ui = mosaic.ui
-    local novo = ui.prompt("Novo nome:", entry.name, "Renomear")
-    if not novo or novo == "" or novo == entry.name then return false end
+    local fresh = ui.prompt("New name:", entry.name, "Rename")
+    if not fresh or fresh == "" or fresh == entry.name then return false end
     local dir = fs.getDir(entry.path)
 
     if entry.spec then
-        -- Atalho: o nome mostrado e o nome do arquivo mudam juntos, senao os dois se separam
-        -- e a area de trabalho passa a mentir sobre o que esta ali.
-        entry.spec.name = novo
+        -- Shortcut: the shown name and the file name change together, or the desktop would start
+        -- lying about what is there.
+        entry.spec.name = fresh
         if not shortcut.write(entry.path, entry.spec) then
-            ui.msgbox("Nao consegui gravar o atalho.", "Erro")
+            ui.msgbox("Could not save the shortcut.", "Error")
             return false
         end
-        local target = fsx.uniqueName("/" .. fs.combine(dir, shortcut.sanitize(novo) .. shortcut.EXT))
+        local target = fsx.uniqueName("/" .. fs.combine(dir, shortcut.sanitize(fresh) .. shortcut.EXT))
         if target ~= "/" .. fs.combine(entry.path, "") then
             local ok, err = pcall(fs.move, entry.path, target)
-            if not ok then ui.msgbox(tostring(err), "Erro") return false end
+            if not ok then ui.msgbox(tostring(err), "Error") return false end
         end
         return true
     end
 
-    local target = "/" .. fs.combine(dir, shortcut.sanitize(novo))
-    if fs.exists(target) then ui.msgbox("Ja existe algo com esse nome.", "Ops") return false end
+    local target = "/" .. fs.combine(dir, shortcut.sanitize(fresh))
+    if fs.exists(target) then ui.msgbox("Something with that name already exists.", "Oops") return false end
     local ok, err = pcall(fs.move, entry.path, target)
-    if not ok then ui.msgbox(tostring(err), "Erro") return false end
+    if not ok then ui.msgbox(tostring(err), "Error") return false end
     return true
 end
 
 function fileops.remove(entry)
     local ui = mosaic.ui
-    local what = entry.spec and "o atalho" or (entry.isDir and "a pasta" or "o arquivo")
-    if not ui.confirm("Excluir " .. what .. " " .. entry.name .. "?", "Confirmar") then return false end
+    local what = entry.spec and "the shortcut" or (entry.isDir and "the folder" or "the file")
+    if not ui.confirm("Delete " .. what .. " " .. entry.name .. "?", "Confirm") then return false end
     local ok, err = pcall(fs.delete, entry.path)
-    if not ok then ui.msgbox(tostring(err), "Erro") return false end
+    if not ok then ui.msgbox(tostring(err), "Error") return false end
     return true
 end
 
--- Cria um atalho na area de trabalho. `spec` e' a tabela do atalho ja montada.
+-- Creates a shortcut on the desktop. `spec` is the ready shortcut table.
 function fileops.toDesktop(spec)
     local ui = mosaic.ui
     if not fs.isDir(fileops.DESKTOP_DIR) then fs.makeDir(fileops.DESKTOP_DIR) end
     local made, err = shortcut.create(fileops.DESKTOP_DIR, spec)
-    if not made then ui.msgbox(tostring(err or "?"), "Erro") return false end
-    mosaic.notify("Atalho criado na area de trabalho")
+    if not made then ui.msgbox(tostring(err or "?"), "Error") return false end
+    mosaic.notify("Shortcut created on the desktop")
     mosaic.emit("apps_changed")
     return true
 end
 
--- Atalho para uma entrada de pasta: se ela ja e' um atalho, copia o alvo em vez de fazer
--- atalho de atalho.
+-- Shortcut to a folder entry: if it already is a shortcut, copy its target instead of making a
+-- shortcut to a shortcut.
 function fileops.entryToDesktop(entry)
     local spec = entry.spec
     if spec then
@@ -135,10 +135,10 @@ end
 function fileops.paste(dir)
     local ui = mosaic.ui
     if not clip.has() then return false end
-    local busy = #clip.paths > 1 and ui.busy("Colando", "") or nil
+    local busy = #clip.paths > 1 and ui.busy("Pasting", "") or nil
     local ok, err = clip.paste(dir, busy and function(i, n, name) busy.set(i / n, name) end or nil)
     if busy then busy.close() end
-    if not ok then ui.msgbox(tostring(err), "Colar") return false end
+    if not ok then ui.msgbox(tostring(err), "Paste") return false end
     return true
 end
 
@@ -151,21 +151,21 @@ function fileops.itemMenu(ctx, entry, x, y)
     local acts = {}
     local function add(text, run) acts[#acts + 1] = { text = text, run = run } end
 
-    add("Abrir", function() fileops.open(entry, x, y) end)
+    add("Open", function() fileops.open(entry, x, y) end)
     if not entry.isDir and not entry.spec then
-        add("Abrir com...", function() registry.openWith(entry.path, x, y) end)
+        add("Open with...", function() registry.openWith(entry.path, x, y) end)
     end
     if entry.isDir and clip.has() then
-        add("Colar aqui dentro", function() if fileops.paste(entry.path) then ctx.refresh() end end)
+        add("Paste in here", function() if fileops.paste(entry.path) then ctx.refresh() end end)
     end
-    add("Recortar", function() clip.cut(entry.path) end)
-    add("Copiar", function() clip.copy(entry.path) end)
+    add("Cut", function() clip.cut(entry.path) end)
+    add("Copy", function() clip.copy(entry.path) end)
     if not ctx.desktop then
-        add("Atalho na area de trabalho", function() fileops.entryToDesktop(entry) end)
+        add("Shortcut on the desktop", function() fileops.entryToDesktop(entry) end)
     end
-    add("Renomear", function() if fileops.rename(entry) then ctx.refresh() end end)
-    add("Excluir", function() if fileops.remove(entry) then ctx.refresh() end end)
-    add("Propriedades", function() props.show(entry.path, entry.spec) end)
+    add("Rename", function() if fileops.rename(entry) then ctx.refresh() end end)
+    add("Delete", function() if fileops.remove(entry) then ctx.refresh() end end)
+    add("Properties", function() props.show(entry.path, entry.spec) end)
 
     local idx = ui.menu(acts, x, y, 24, { maxH = #acts })
     ctx.refresh(true)
@@ -177,13 +177,13 @@ function fileops.emptyMenu(ctx, x, y)
     local acts = {}
     local function add(text, run) acts[#acts + 1] = { text = text, run = run } end
 
-    add("Nova pasta", function() if fileops.newFolder(ctx.dir) then ctx.refresh() end end)
-    add("Novo arquivo", function() if fileops.newFile(ctx.dir) then ctx.refresh() end end)
-    add("Novo atalho", function() if fileops.newShortcut(ctx.dir) then ctx.refresh() end end)
+    add("New folder", function() if fileops.newFolder(ctx.dir) then ctx.refresh() end end)
+    add("New file", function() if fileops.newFile(ctx.dir) then ctx.refresh() end end)
+    add("New shortcut", function() if fileops.newShortcut(ctx.dir) then ctx.refresh() end end)
     if clip.has() then
-        add("Colar (" .. clip.describe() .. ")", function() if fileops.paste(ctx.dir) then ctx.refresh() end end)
+        add("Paste (" .. clip.describe() .. ")", function() if fileops.paste(ctx.dir) then ctx.refresh() end end)
     end
-    add("Atualizar", function() ctx.refresh() end)
+    add("Update", function() ctx.refresh() end)
     for _, e in ipairs(ctx.extra or {}) do acts[#acts + 1] = e end
 
     local idx = ui.menu(acts, x, y, 22, { maxH = #acts })
@@ -195,19 +195,19 @@ function fileops.demo()
     local dir = "/os/var/fileopsdemo"
     if fs.exists(dir) then fs.delete(dir) end
     fs.makeDir(dir)
-    fsx.write(dir .. "/nota.txt", "oi")
-    fs.makeDir(dir .. "/pasta")
-    assert(shortcut.create(dir, { name = "Atalho", app = "files" }), "atalho de teste nao foi criado")
+    fsx.write(dir .. "/note.txt", "hi")
+    fs.makeDir(dir .. "/folder")
+    assert(shortcut.create(dir, { name = "Shortcut", app = "files" }), "the test shortcut was not created")
 
     local list = fileops.entries(dir)
-    assert(#list == 3, "deveriam ser tres entradas, vieram " .. #list)
+    assert(#list == 3, "there should be three entries, got " .. #list)
     local byName = {}
     for _, e in ipairs(list) do byName[e.name] = e end
-    assert(byName["pasta"] and byName["pasta"].icon == "folder", "pasta sem o icone de pasta")
-    assert(byName["nota.txt"] and byName["nota.txt"].icon == "file", "txt sem o icone generico")
-    assert(byName["Atalho"], "o atalho deveria aparecer pelo nome de dentro, sem o .lnk")
-    assert(byName["Atalho"].spec.app == "files", "o alvo do atalho nao foi lido")
-    assert(byName["Atalho"].icon == "files", "atalho deveria usar o icone do app")
+    assert(byName["folder"] and byName["folder"].icon == "folder", "a folder without the folder icon")
+    assert(byName["note.txt"] and byName["note.txt"].icon == "file", "a txt without the generic icon")
+    assert(byName["Shortcut"], "the shortcut should show the name stored inside it, without .lnk")
+    assert(byName["Shortcut"].spec.app == "files", "the shortcut target was not read")
+    assert(byName["Shortcut"].icon == "files", "the shortcut should use the app icon")
 
     fs.delete(dir)
     return true

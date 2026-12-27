@@ -100,7 +100,7 @@ Forms scroll by themselves: `Form:draw` shifts each widget's `y` while drawing a
 Every app follows one layout: a button row on the last line (`ui.row`), a dark status line right above
 it (`ui.status`), content in the rest. `empty = "…"` on a list or icon view says what would be there.
 Warnings and errors are a coloured background, never coloured text on grey. The full widget reference
-is the user-facing guide, [A interface dos programas](../os/docs/04b-interface.md).
+is the user-facing guide, [The interface of a program](../os/docs/04b-interface.md).
 
 Modals run their own event loop inside the app's coroutine, so `ui.dialog` keeps any `timer` event
 that arrives meanwhile and re-queues it on close. Without that, an app that re-arms a timer stopped
@@ -116,9 +116,9 @@ no path escapes the program's folder), stages the files in `/apps/.new` and swap
 
 | entry point | what it does |
 |---|---|
-| `os/apps/install.lua` | the Instalar window: link, drag and drop, loose files, Mosaic packs |
-| `os/kernel/get.lua` | behind the `wget`, `pastebin` and `instalar` aliases in the Terminal |
-| `os/apps/desktop.lua` | "Novo programa", and files dropped on the desktop |
+| `os/apps/install.lua` | the Install window: link, drag and drop, loose files |
+| `os/kernel/get.lua` | behind the `wget`, `pastebin` and `install` aliases in the Terminal |
+| `os/apps/desktop.lua` | "New program", and files dropped on the desktop |
 
 `get.lua` runs the real ROM program first and only then looks at what appeared on disk. If a
 third-party installer replaced `/startup.lua`, it offers to put Mosaic's back and keep the other one
@@ -170,9 +170,8 @@ The cluster layer (roles, groups, heartbeats, software distribution) lives insid
 in a second daemon, because `rednet_message` is broadcast to every process and two daemons answering
 the same request would be a mess. See [cluster.md](cluster.md).
 
-The relay is what makes the browser and music possible: interpreting HTML or transcoding audio does
-not fit inside a CC computer, so a Node process on your PC does the work and sends ready-made
-results. See [relay/README.md](../relay/README.md).
+The relay is what makes music possible: transcoding audio does not fit inside a CC computer, so a
+Node process on your PC does the work and sends ready-made chunks. See [relay/README.md](../relay/README.md).
 
 ## Persistence
 
@@ -181,13 +180,16 @@ State lives in four places, with different lifetimes:
 - **`settings`** (the ROM API, saved to `/.settings`) — user configuration, all keys under
   `mosaic.*`, all defined in `boot.lua`.
 - **`/os/var/`** — runtime state as JSON: which shortcuts have been seeded, the installed version,
-  the cluster's node table, a turtle's position, logs.
+  the cluster's node table, logs.
 - **`/apps/`** — the user's programs, and `links.json` with where each came from.
 - **`/home/`** — the user's files. The desktop *is* `/home/desktop`, so a shortcut is a real file.
 
 Anything a chunk unload could interrupt must be on disk, not in memory. When nobody is nearby, a CC
 computer **does not pause** — it loses its execution state and restarts at an empty shell. That fact
-shapes the whole cluster design, and it's why a turtle writes its position after every single step.
+shapes the whole cluster design.
+
+`os/lib/migrate.lua` runs at boot and moves folders, shortcuts and settings from older versions (which
+used Portuguese names) to today's names. It only moves what exists and never overwrites.
 
 ## Where to look
 

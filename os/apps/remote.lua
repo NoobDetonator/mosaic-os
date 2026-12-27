@@ -1,4 +1,4 @@
--- Terminal remoto: manda comandos Lua para outro computador Mosaic pela rede local.
+-- Remote terminal: sends Lua commands to another Mosaic computer over the local network.
 local ui = mosaic.ui
 local theme = mosaic.theme
 
@@ -8,21 +8,21 @@ local args = { ... }
 local peerId = tonumber(args[1])
 local w = term.getSize()
 local history = {}
-local senha
+local password
 
 if not peerId then
     term.setBackgroundColor(theme.appBg)
     term.clear()
-    local s = ui.prompt("ID do computador remoto:", "", "Terminal remoto")
+    local s = ui.prompt("Remote computer ID:", "", "Remote terminal")
     peerId = tonumber(s)
     if not peerId then return end
 end
 
-mosaic.setTitle(nil, "Remoto #" .. peerId)
+mosaic.setTitle(nil, "Remote #" .. peerId)
 
 local f = ui.form()
 local list = f:add(ui.list { x = 1, y = 1, w = "fill", h = -3, items = history, render = function(l) return " " .. l end })
-f:add(ui.label { x = 1, bottom = 2, w = "fill", text = " Codigo Lua (Enter envia):", fg = theme.mutedFg })
+f:add(ui.label { x = 1, bottom = 2, w = "fill", text = " Lua code (Enter sends):", fg = theme.mutedFg })
 local box = f:add(ui.textbox { x = 2, bottom = 1, w = -2 })
 
 local function log(line)
@@ -43,16 +43,16 @@ local function send()
     if code == "" then return end
     box:setText("")
     log("> " .. code)
-    if not senha then
-        senha = ui.prompt("Senha do computador #" .. peerId .. ":", "", "Senha", { mask = "*" })
-        if not senha then log("(cancelado)") return end
+    if not password then
+        password = ui.prompt("Password of computer #" .. peerId .. ":", "", "Password", { mask = "*" })
+        if not password then log("(cancelled)") return end
     end
-    local res, err = ask(netx.assina({ type = "exec", code = code }, senha))
+    local res, err = ask(netx.sign({ type = "exec", code = code }, password))
     if not res then
-        log("erro: " .. tostring(err))
-        -- Senha errada agora chega como "assinatura invalida": e' o que o outro lado
-        -- consegue dizer sem confirmar qual senha seria a certa.
-        if tostring(err):find("senha") or tostring(err):find("assinatura") then senha = nil end
+        log("error: " .. tostring(err))
+        -- A wrong password arrives as "invalid signature": it is all the other side can say without
+        -- confirming which password would be right.
+        if tostring(err):find("password") or tostring(err):find("signature") then password = nil end
         return
     end
     if res.output and res.output ~= "" then log(res.output) end
@@ -64,16 +64,16 @@ f:setFocus(box)
 
 local ok, info = pcall(ask, { type = "ping" })
 if ok and info then
-    log("Conectado a " .. tostring(info.name) .. " (" .. tostring(info.os) .. ")")
+    log("Connected to " .. tostring(info.name) .. " (" .. tostring(info.os) .. ")")
 else
-    log("Nao consegui falar com o computador #" .. peerId .. ".")
-    log("Verifique se ele tem um modem e o servico de rede ligado.")
+    log("Could not reach computer #" .. peerId .. ".")
+    log("Check that it has a modem and the network service on.")
 end
 log("")
 
 f.onEvent = function(_, ev)
     if ev == "term_resize" then
-        w = term.getSize()     -- as ancoras reposicionam; aqui so' muda a quebra de linha
+        w = term.getSize()     -- the anchors move things; only the line wrapping changes here
     end
 end
 

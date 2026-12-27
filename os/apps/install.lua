@@ -1,25 +1,23 @@
--- Instalar: por link, arrastando arquivos, ou recolhendo o que ficou solto no computador.
+-- Install: from a link, by dragging files in, or by collecting what was left loose on the computer.
 --
--- E' o unico lugar que poe e tira programa: os da pessoa (lib/programs, em /apps) e os pacotes
--- do Mosaic (lib/update, dentro do /os). O "Atualizar OS" so' cuida do sistema.
+-- The only place that adds and removes programs (lib/programs, in /apps). The system itself is
+-- updated by the "Update OS" app.
 local ui, theme = mosaic.ui, mosaic.theme
 local registry = mosaic.require("apps.registry")
-local programs, update = mosaic.lib("programs"), mosaic.lib("update")
+local programs = mosaic.lib("programs")
 local fsx, strutil, shortcut = mosaic.lib("fsx"), mosaic.lib("strutil"), mosaic.lib("shortcut")
 
 local args = { ... }
 local f = ui.form()
 local box, list, status, bar
 
-local function warn(text) ui.msgbox(tostring(text), "Instalar") f.dirty = true end
+local function warn(text) ui.msgbox(tostring(text), "Install") f.dirty = true end
 local function changed() mosaic.emit("apps_changed") end
 
--- ---------------------------------------------------------------- a lista
--- O que cada linha deixa fazer. `open` e `add` nunca valem juntos: Enter faz o que valer.
+-- ---------------------------------------------------------------- the list
+-- What each row allows. `open` and `add` are never true together: Enter does whichever is.
 local CAN = {
     program = { open = true, update = true, remove = true },
-    pack = { open = true, remove = true },
-    offer = { add = true },
     loose = { add = true },
 }
 
@@ -38,43 +36,37 @@ local function refresh()
         items[#items + 1] = { header = true, text = " " .. title }
         for _, r in ipairs(rows) do items[#items + 1] = r end
     end
-    local mine, loose, packs = {}, {}, {}
+    local mine, loose = {}, {}
     for _, p in ipairs(programs.list()) do
         mine[#mine + 1] = { kind = "program", text = p.name, right = p.meta.version or "", program = p,
             note = p.meta.about or p.path }
     end
     for _, l in ipairs(programs.loose("/")) do
-        loose[#loose + 1] = { kind = "loose", text = l.name, right = "solto", loose = l,
-            note = "Fora do lugar: Adicionar leva para Programas" }
+        loose[#loose + 1] = { kind = "loose", text = l.name, right = "loose", loose = l,
+            note = "Not in place: Add takes it to Programs" }
     end
-    for _, p in ipairs(update.packs()) do
-        local on = fs.exists("/" .. p.files[1])
-        packs[#packs + 1] = { kind = on and "pack" or "offer", text = p.name, pack = p,
-            right = on and "instalado" or "", note = on and "Pacote do Mosaic" or "Adicionar baixa este pacote" }
-    end
-    section("Seus programas", mine)
-    section("Soltos no computador", loose)
-    section("Pacotes do Mosaic", packs)
+    section("Your programs", mine)
+    section("Loose on this computer", loose)
     local had = list.selected
     list:setItems(items, true)
     list:select(had or 2)
-    onSelect()      -- a linha pode ser a mesma e o programa outro
+    onSelect()      -- the row may be the same while the program is another
 end
 
--- ---------------------------------------------------------------- instalar
+-- ---------------------------------------------------------------- installing
 local function install(main, link, extras)
     local plan, err = programs.prepare(main, link, extras)
     if not plan then return warn(err) end
-    if plan.same then return warn(plan.name .. " ja esta aqui, nesta mesma versao.") end
+    if plan.same then return warn(plan.name .. " is already here, in this same version.") end
     local m, old = plan.meta, plan.old
-    local text = old and ("Trocar " .. old.name .. " " .. (old.meta.version or "") .. " por ") or "Instalar "
-    text = text .. plan.name .. " " .. (m.version or "") .. (m.author and " de " .. m.author or "") .. "?\n"
+    local text = old and ("Replace " .. old.name .. " " .. (old.meta.version or "") .. " with ") or "Install "
+    text = text .. plan.name .. " " .. (m.version or "") .. (m.author and " of " .. m.author or "") .. "?\n"
         .. (m.about and m.about .. "\n" or "")
-        .. strutil.bytes(plan.bytes) .. (link and ", de " .. link:match("^https?://([^/]+)") or "")
-    if not ui.confirm(text, "Instalar", { w = 40 }) then f.dirty = true return end
+        .. strutil.bytes(plan.bytes) .. (link and ", from " .. link:match("^https?://([^/]+)") or "")
+    if not ui.confirm(text, "Install", { w = 40 }) then f.dirty = true return end
     local p, why = programs.install(plan)
     if not p then return warn(why) end
-    mosaic.notify(p.name .. " esta em Programas")
+    mosaic.notify(p.name .. " is in Programs")
     changed()
     return true
 end
@@ -82,22 +74,22 @@ end
 local function fromLink(text)
     local link, err = programs.parseLink(text)
     if not link then return warn(err) end
-    local busy = ui.busy("Instalar", "Baixando...")
+    local busy = ui.busy("Install", "Downloading...")
     local main, why = programs.download(link)
     busy.close()
     if not main then return warn(why) end
     local named, file = programs.meta(main.data).name, main.name:lower()
-    -- Instalador de fora espalha os arquivos por conta propria: roda no Terminal, e o get.lua
-    -- oferece o que aparecer.
+    -- An outside installer spreads its files on its own: it runs in the Terminal, and get.lua
+    -- offers whatever shows up.
     if not named and (link.run or file:match("^install") or file:match("^setup")) then
-        if ui.confirm("Este link e' um instalador proprio. Rodar agora numa janela?", "Instalar") then
-            mosaic.proc.runCommand("wget run " .. link.url, { title = "Instalador", holdOnError = true })
+        if ui.confirm("This link is an installer of its own. Run it now in a window?", "Install") then
+            mosaic.proc.runCommand("wget run " .. link.url, { title = "Installer", holdOnError = true })
         end
         f.dirty = true
         return
     end
     if not named and not link.name then
-        local name = ui.prompt("Nome do programa:", (main.name:gsub("%.lua$", "")), "Instalar")
+        local name = ui.prompt("Program name:", (main.name:gsub("%.lua$", "")), "Install")
         if not name or name == "" then f.dirty = true return end
         main.name = name .. ".lua"
     end
@@ -106,10 +98,10 @@ end
 
 local function fromDrop(files)
     local mains, sure = programs.mains(files)
-    if #mains == 0 then return warn("Nenhum desses arquivos e' um programa (.lua).") end
+    if #mains == 0 then return warn("None of these files is a program (.lua).") end
     if not sure then
-        local items = { "Cada arquivo e' um programa" }
-        for _, m in ipairs(mains) do items[#items + 1] = "Um so', que abre por " .. m.name end
+        local items = { "Each file is a program" }
+        for _, m in ipairs(mains) do items[#items + 1] = "Just one, opened by " .. m.name end
         local i = ui.menu(items, 2, 3, 30)
         f.dirty = true
         if not i then return end
@@ -118,7 +110,7 @@ local function fromDrop(files)
     for _, m in ipairs(mains) do
         local extras = files
         if #mains > 1 then
-            -- Varios programas juntos: cada um leva so' o que ele mesmo pede.
+            -- Several programs at once: each takes only what it asks for.
             local wants = {}
             for _, rel in ipairs(programs.meta(m.data).files) do wants[fs.getName(rel):lower()] = true end
             extras = {}
@@ -128,54 +120,32 @@ local function fromDrop(files)
     end
 end
 
--- ---------------------------------------------------------------- botoes
+-- ---------------------------------------------------------------- buttons
 local function open()
-    local it = list:getSelected()
-    if it.program then registry.open(registry.byId("user:" .. it.program.id))
-    elseif registry.byId(it.pack.id) then registry.open(registry.byId(it.pack.id))
-    else registry.openFolder("/" .. fs.getDir(it.pack.files[1])) end
-end
-
-local function addPack(pack)
-    if not ui.confirm("Baixar " .. pack.name .. "? O sistema e' conferido junto, e se atualiza se precisar.",
-        "Instalar", { w = 40 }) then return end
-    local busy = ui.busy("Baixando " .. pack.name, "")
-    local function step(i, n, path) busy.set(i / n, path) end
-    local base = (fsx.readJSON("/os/var/installed.json", {}) or {}).base or mosaic.version.repo
-    local ok, plan = pcall(update.prepare, base, { [pack.id] = true }, step)
-    local done, err = false, plan
-    if ok then done, err = update.apply(plan, step) end
-    busy.close()
-    if not done then return warn(err) end
-    changed()
-    local own, system = {}, false
-    for _, p in ipairs(pack.files) do own["/" .. p] = true end
-    for _, e in ipairs(plan.files) do system = system or not own[e.target] end
-    if system and ui.confirm("O sistema tambem se atualizou. Reiniciar agora?", "Instalar") then mosaic.reboot() end
+    registry.open(registry.byId("user:" .. list:getSelected().program.id))
 end
 
 local function addLoose(l)
-    local i = ui.menu({ "Mover para Programas", "So' criar um atalho" }, 2, 3, 24)
+    local i = ui.menu({ "Move to Programs", "Only create a shortcut" }, 2, 3, 24)
     if i == 1 then
         if install({ name = l.name, data = fsx.readBinary(l.path) }) then fs.delete(l.path) end
     elseif i == 2 then
         shortcut.create(registry.PROGRAMS_DIR, { name = l.name:gsub("%.lua$", ""), path = l.path })
-        mosaic.notify("Atalho criado em Programas")
+        mosaic.notify("Shortcut created in Programs")
         changed()
     end
 end
 
 local function add()
-    local it = list:getSelected()
-    if it.pack then addPack(it.pack) else addLoose(it.loose) end
+    addLoose(list:getSelected().loose)
     refresh()
 end
 
 local function updateProgram()
     local p = list:getSelected().program
     local url = programs.linkOf(p)
-    if not url then return warn(p.name .. " nao diz de onde veio. Cole o link novo la em cima.") end
-    local busy = ui.busy("Atualizar", "Baixando...")
+    if not url then return warn(p.name .. " does not say where it came from. Paste the new link above.") end
+    local busy = ui.busy("Update", "Downloading...")
     local main, err = programs.download({ url = url, name = p.id .. ".lua" })
     busy.close()
     if not main then return warn(err) end
@@ -184,30 +154,29 @@ end
 
 local function remove()
     local it = list:getSelected()
-    if not ui.confirm("Tirar " .. it.text .. " deste computador?"
-        .. (it.program and it.program.dir and " A pasta dele vai junto." or ""), "Remover") then return end
-    local ok, done, err = true, nil, nil
-    if it.program then done, err = programs.remove(it.program.id)
-    else ok, err = pcall(update.removePack, it.pack.id) done = ok end
+    if not ui.confirm("Remove " .. it.text .. " from this computer?"
+        .. (it.program.dir and " Its folder goes too." or ""), "Remove") then return end
+    local done, err = programs.remove(it.program.id)
     if not done then warn(err) end
     changed()
     refresh()
 end
 
--- ---------------------------------------------------------------- a janela
-f:add(ui.label { x = 2, y = 1, w = -2, text = "Link do programa, ou o comando wget:" })
-local go = f:add(ui.button { right = 1, y = 2, text = "&Instalar", onClick = function() fromLink(box.text) end })
+-- ---------------------------------------------------------------- the window
+f:add(ui.label { x = 2, y = 1, w = -2, text = "Program link, or the wget command:" })
+local go = f:add(ui.button { right = 1, y = 2, text = "&Install", onClick = function() fromLink(box.text) end })
 box = f:add(ui.textbox { x = 2, y = 2, w = -go.w - 3, onEnter = function(_, t) fromLink(t) end })
-f:add(ui.label { x = 2, y = 3, w = -2, text = "Ou arraste os arquivos para esta janela.", fg = theme.mutedFg })
+f:add(ui.label { x = 2, y = 3, w = -2, text = "Or drag the files onto this window.", fg = theme.mutedFg })
 
 bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Abrir", need = "open", onClick = open },
-    { text = "A&dicionar", need = "add", onClick = add },
-    { text = "A&tualizar", need = "update", onClick = updateProgram },
-    { text = "&Remover", need = "remove", onClick = remove },
+    { text = "&Open", need = "open", onClick = open },
+    { text = "A&dd", need = "add", onClick = add },
+    { text = "&Update", need = "update", onClick = updateProgram },
+    { text = "&Remove", need = "remove", onClick = remove },
 } })
 status = f:add(ui.status { above = bar })
 list = f:add(ui.list { x = 1, y = 4, w = "fill", fillTo = status,
+    empty = "No programs of yours yet. Paste a link or drag a file in.",
     render = function(it)
         if it.header then return it.text end
         local right = it.right .. " "
@@ -230,7 +199,7 @@ end
 
 refresh()
 f:draw()
--- Veio do Terminal (instalar <link>) ou de arquivos soltos na area de trabalho.
+-- Came from the Terminal (install <link>) or from files dropped on the desktop.
 if #args > 0 then
     box:setText(table.concat(args, " "))
     fromLink(box.text)

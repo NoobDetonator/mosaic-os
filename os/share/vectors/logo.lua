@@ -1,5 +1,5 @@
--- logo: desenho vetorial, convertido de SVG por tools/svg.js.
--- As coordenadas vivem na caixa vb; o os/lib/vector escala para o tamanho pedido.
+-- logo: vector drawing, converted from SVG by tools/svg.js.
+-- Coordinates live in the vb box; os/lib/vector scales them to the requested size.
 return {
     vb = { 0, 0, 32, 32 },
     { rect = { 2, 2, 28, 28 }, fill = colors.blue },

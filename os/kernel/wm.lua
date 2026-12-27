@@ -1,9 +1,8 @@
--- Window manager / compositor.
--- Modelo: canvas invisivel do tamanho da tela; cada janela de app e uma window (invisivel, so buffer)
--- filha do canvas. A cada frame desenhamos titulo + conteudo de cada janela no canvas (bottom->top),
--- a taskbar, e entao mandamos o canvas para a tela linha a linha, so o que mudou.
--- Geometria de um processo p: p.x, p.y (linha do titulo), p.w, p.h (linhas do cliente).
--- Se p.chrome == false nao ha titulo: o cliente comeca em p.y.
+-- Window manager / compositor. Model: an invisible canvas the size of the screen; each app window
+-- is a window (invisible, just a buffer) inside the canvas. On each frame we draw the title +
+-- content of every window on the canvas (bottom->top), the taskbar, and then send the canvas to the
+-- screen row by row, only what changed. Geometry of a process p: p.x, p.y (title row), p.w, p.h
+-- (client rows). If p.chrome == false there is no title: the client starts at p.y.
 local theme = require("kernel.theme")
 local draw = require("kernel.draw")
 
@@ -11,13 +10,12 @@ local wm = {}
 wm.W, wm.H = 0, 0
 wm.slots = {}          -- taskbar: { {x1=, x2=, p=}, ... }
 wm.toasts = {}         -- { {text=, expires=}, ... }
-wm.last = {}           -- ultimo quadro enviado a tela, por linha: { text, fg, bg }
--- Cursor por teclado. O CC nao manda evento de movimento do mouse (so clique e arrasto), entao
--- um cursor que segue o mouse e impossivel. Este aqui anda com as setas e clica com Enter,
--- e serve tambem como caminho de teclado para tudo que so tinha mouse.
+wm.last = {}           -- last frame sent to the screen, per row: { text, fg, bg }
+-- Keyboard pointer. CC sends no mouse movement event (only click and drag), so a pointer that
+-- follows the mouse is impossible. This one moves with the arrows and clicks with Enter.
 wm.pointer = { on = false, x = 1, y = 1 }
 wm.MIN_W, wm.MIN_H = 10, 3
-wm.startLabel = " Iniciar "
+wm.startLabel = " Start "
 
 local root, canvas
 
@@ -35,7 +33,7 @@ function wm.init(rootTerm)
     wm.tiny = wm.W < 40 or wm.H < 15 or pocket ~= nil
 end
 
--- Area disponivel para janelas: linhas 1 .. H-1 (H = taskbar).
+-- Area available for windows: rows 1 .. H-1 (H = taskbar).
 function wm.workArea() return 1, 1, wm.W, wm.H - 1 end
 
 function wm.clamp(p)
@@ -54,8 +52,8 @@ function wm.apply(p)
     p.win.reposition(p.x, clientTop(p), p.w, p.h)
 end
 
--- Sobe um degrau (2 colunas, 1 linha) ate achar um que nenhuma janela aberta esteja usando:
--- assim toda barra de titulo fica a mostra. Se todos estiverem ocupados, o menos usado.
+-- Climbs one step (2 columns, 1 row) until it finds one no open window is using: that way every
+-- title bar stays in view. If all are taken, the least used one.
 local function freeStep(p, procs)
     local bestX, bestY, bestN = 1, 1, math.huge
     local x, y = 2, 1
@@ -76,8 +74,8 @@ function wm.defaultGeometry(p, spec, procs)
         p.maximized = true
         return
     end
-    -- 70% da tela, com um piso: em 51x19 os 70% davam 35x11, e ali todo app da casa quebrava a
-    -- barra de botoes em duas linhas e cortava o rodape.
+    -- 70% of the screen, with a floor: at 51x19 the 70% gave 35x11, where every house app wrapped
+    -- its button bar and cut the footer.
     p.w = spec.w or math.max(math.floor(wm.W * 0.7), math.min(46, wm.W - 2))
     p.h = spec.h or math.max(math.floor((wm.H - 2) * 0.7), math.min(14, wm.H - 3))
     p.x, p.y = spec.x, spec.y
@@ -105,12 +103,12 @@ function wm.resize()
     wm.tiny = nw < 40 or nh < 15 or pocket ~= nil
     wm.pointer.x, wm.pointer.y = math.min(wm.pointer.x, nw), math.min(wm.pointer.y, nh)
     canvas.reposition(1, 1, nw, nh)
-    wm.last = {}       -- sem isso a tela guarda linhas velhas depois do resize
+    wm.last = {}       -- without this the screen keeps old rows after a resize
     return true
 end
 
--- Hit test: devolve {kind=, p=, lx=, ly=}
--- kind: "start" | "taskbar" | "more" | "client" | "title" | "min" | "max" | "close" | "desktop"
+-- Hit test: returns {kind=, p=, lx=, ly=} kind: "start" | "taskbar" | "more" | "client" | "title" |
+-- "min" | "max" | "close" | "desktop"
 function wm.hitTest(procs, x, y)
     if y == wm.H then
         if x <= (wm.startW or #wm.startLabel) then return { kind = "start" } end
@@ -139,7 +137,7 @@ function wm.hitTest(procs, x, y)
     return { kind = "desktop" }
 end
 
--- Janela mais alta cobrindo a celula (x,y), ou nil.
+-- Topmost window covering cell (x,y), or nil.
 function wm.topAt(procs, x, y)
     for i = #procs, 1, -1 do
         local p = procs[i]
@@ -166,7 +164,7 @@ function wm.dragTo(drag, x, y)
     wm.apply(p)
 end
 
--- Notificacoes rapidas (toasts) desenhadas acima da taskbar.
+-- Quick notices (toasts) drawn above the taskbar.
 function wm.toast(text, secs)
     table.insert(wm.toasts, { text = tostring(text), expires = os.clock() + (secs or 4) })
     if #wm.toasts > 3 then table.remove(wm.toasts, 1) end
@@ -181,8 +179,8 @@ end
 local function drawTitle(c, p, focused)
     local bg = focused and theme.titleBg or theme.titleBgInactive
     local fg = focused and theme.titleFg or theme.titleFgInactive
-    -- Ultimas 3 colunas: minimizar, maximizar/restaurar (triangulos da fonte do CC), fechar.
-    -- Cada um na sua cor: tres letras seguidas no mesmo cinza pareciam uma palavra.
+    -- Last 3 columns: minimise, maximise/restore (triangles of the CC font), close. Each in its own
+    -- colour: three letters in a row in the same gray looked like a word.
     local right = "_" .. (wm.tiny and " " or p.maximized and "\31" or "\30") .. "x"
     local titleW = math.max(0, p.w - #right - 1)
     local text = (" " .. pad(p.title or "", titleW) .. right):sub(1, p.w)
@@ -211,7 +209,7 @@ function wm.drawTaskbar(procs, focus)
     c.setTextColor(theme.taskbarFg)
     c.clearLine()
 
-    -- Botao Iniciar: sempre em relevo alto, como no Win95.
+    -- Start button: always raised, as in Win95.
     local label = wm.tiny and " M " or wm.startLabel
     c.setCursorPos(1, wm.H)
     c.setBackgroundColor(theme.startBg)
@@ -230,12 +228,11 @@ function wm.drawTaskbar(procs, focus)
         if p.win and not p.hidden and not p.bottom and not p.popup then table.insert(visible, p) end
     end
     if #visible > 0 then
-        -- Ordem de abertura, e nao a de empilhamento: senao o botao muda de lugar a cada clique.
+        -- Opening order, not stacking order: otherwise the button would move on every click.
         table.sort(visible, function(a, b) return a.id < b.id end)
         local avail = clockX - 1 - x
         local slotW = math.max(4, math.min(14, math.floor(avail / #visible) - 1))
-        -- O que nao couber vira um botao "+N", que abre o Tarefas. Antes sumia, e janela
-        -- minimizada sem botao nao tinha como voltar pelo mouse.
+        -- What does not fit becomes a "+N" button, which opens Tasks.
         local fit = math.floor((avail + 1) / (slotW + 1))
         local extra = #visible > fit and #visible - fit + 1 or 0
         for i, p in ipairs(visible) do
@@ -248,25 +245,25 @@ function wm.drawTaskbar(procs, focus)
                 x = x + 5
                 break
             end
-            -- Janela em foco = botao afundado. E' o unico jeito de mostrar qual esta ativa
-            -- sem depender de hover, que o CC nao tem.
+            -- Focused window = sunken button. The only way to show which one is active without
+            -- hover, which CC does not have.
             local active = p == focus and not p.minimized
             c.setCursorPos(x, wm.H)
             c.setBackgroundColor(active and theme.taskbarActiveBg or theme.taskbarBg)
             c.setTextColor(active and theme.taskbarActiveFg or theme.taskbarFg)
-            -- App na parede leva o numero do monitor na frente: sem isso ele some da tela e
-            -- o botao nao explica para onde foi. Com dois monitores o numero e' a resposta.
-            local rotulo = p.title or "?"
-            if p.monitor then rotulo = p.monitor.label .. ":" .. rotulo end
+            -- An app on the wall carries the monitor number in front: otherwise it leaves the
+            -- screen and the button does not say where it went.
+            local label = p.title or "?"
+            if p.monitor then label = p.monitor.label .. ":" .. label end
             c.setCursorPos(x + 1, wm.H)
-            c.write(pad(rotulo, slotW - 2))
+            c.write(pad(label, slotW - 2))
             draw.caps(c, x, wm.H, slotW, active and theme.taskbarActiveBg or theme.taskbarBg, not active)
             table.insert(wm.slots, { x1 = x, x2 = x + slotW - 1, p = p })
             x = x + slotW + 1
         end
     end
     if wm.pointer.on and clockX - 4 > x then
-        -- O modo nunca pode ficar invisivel: ele engole as setas dos apps enquanto esta ligado.
+        -- The mode can never be invisible: it swallows the apps' arrows while it is on.
         c.setCursorPos(clockX - 4, wm.H)
         c.setBackgroundColor(theme.selBg)
         c.setTextColor(theme.selFg)
@@ -299,8 +296,8 @@ end
 
 function wm.hasToasts() return #wm.toasts > 0 end
 
--- Desenhado por ultimo, invertendo as cores da propria celula: assim ele aparece sobre
--- qualquer fundo e continua respeitando o limite de duas cores por celula.
+-- Drawn last, inverting the colours of the cell itself: it shows over any background and still
+-- respects the two-colours-per-cell limit.
 local function drawPointer()
     local p = wm.pointer
     if not p.on then return end
@@ -309,12 +306,12 @@ local function drawPointer()
     local i = p.x
     if i < 1 or i > #text then return end
     local f, b = fg:sub(i, i), bg:sub(i, i)
-    if f == b then f = (b == "0") and "f" or "0" end   -- celula lisa: garante contraste
+    if f == b then f = (b == "0") and "f" or "0" end   -- blank cell: ensures contrast
     canvas.setCursorPos(i, p.y)
     canvas.blit(wm.POINTER_CHAR, b, f)
 end
 
--- Seta cheia. Se a fonte do jogo nao trouxer esse caractere, troque por "+".
+-- Solid arrow. If the game font lacks this character, change it to "+".
 wm.POINTER_CHAR = string.char(16)
 
 function wm.render(procs, focus)
@@ -322,9 +319,9 @@ function wm.render(procs, focus)
     c.setBackgroundColor(theme.desktopBg)
     c.setTextColor(theme.desktopFg)
     c.clear()
-    -- `p.monitor` = o app esta desenhando numa parede, e o terminal dele nao e' mais a
-    -- janela. Compor a janela aqui mostraria o ultimo quadro dela, congelado.
-    local function desenha(p)
+    -- `p.monitor` = the app is drawing on a wall, and its terminal is no longer the window.
+    -- Composing the window here would show its last frame, frozen.
+    local function paint(p)
         if p.chrome then drawTitle(c, p, p == focus) end
         p.win.setVisible(true)
         p.win.setVisible(false)
@@ -332,28 +329,26 @@ function wm.render(procs, focus)
             draw.edge(c, p.x, p.y, p.w, p.h + (p.chrome and 1 or 0), wm.H - 1)
         end
     end
-    local function visivel(p)
+    local function isShown(p)
         return p.win and not p.minimized and not p.hidden and not p.monitor
     end
     for _, p in ipairs(procs) do
-        if visivel(p) and not p.popup then desenha(p) end
+        if isShown(p) and not p.popup then paint(p) end
     end
     wm.drawTaskbar(procs, focus)
     drawToasts()
-    -- Popup (menu Iniciar, menu de janela) vem DEPOIS do aviso, nao antes.
-    -- Menu e aviso nascem no mesmo canto - em cima da barra de tarefas - e um aviso de
-    -- passagem tapava um menu que a pessoa acabou de abrir e esta esperando para clicar.
-    -- Entre informar e deixar clicar, ganha deixar clicar.
+    -- Popups (Start menu, window menu) come AFTER the toast. Both start in the same corner, and a
+    -- passing notice used to cover a menu the person had just opened.
     for _, p in ipairs(procs) do
-        if visivel(p) and p.popup then desenha(p) end
+        if isShown(p) and p.popup then paint(p) end
     end
     drawPointer()
-    -- Canvas -> tela, linha a linha, so o que mudou.
+    -- Canvas -> screen, row by row, only what changed.
     --
-    -- O caminho obvio seria `c.setVisible(true); c.setVisible(false)`, mas a API window
-    -- reempurra a paleta que ela fotografou do pai a cada redraw: seriam 16 setPaletteColour
-    -- por quadro, desfazendo a paleta do Win95. Comparar as linhas evita isso e, de quebra,
-    -- um quadro parado custa 1 blit (a linha do relogio) em vez de 19.
+    -- The obvious way would be `c.setVisible(true); c.setVisible(false)`, but the window API pushes
+    -- back the parent palette it photographed on every redraw: 16 setPaletteColour per frame,
+    -- undoing the Win95 palette. Comparing rows avoids that, and an idle frame costs 1 blit (the
+    -- clock row) instead of 19.
     for y = 1, wm.H do
         local text, fg, bg = c.getLine(y)
         local prev = wm.last[y]
@@ -363,7 +358,7 @@ function wm.render(procs, focus)
             wm.last[y] = { text, fg, bg }
         end
     end
-    -- Cursor: so da janela focada, e so se a celula nao estiver coberta.
+    -- Cursor: only of the focused window, and only if its cell is not covered.
     local blink = false
     if not wm.pointer.on and focus and focus.win and not focus.minimized and not focus.hidden and not focus.monitor then
         local cx, cy = focus.win.getCursorPos()
@@ -378,7 +373,7 @@ function wm.render(procs, focus)
     root.setCursorBlink(blink)
 end
 
--- Captura da tela composta (para o relay / dashboard).
+-- Capture of the composed screen (for the relay / dashboard).
 function wm.screenshot()
     local lines = {}
     for y = 1, wm.H do

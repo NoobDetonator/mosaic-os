@@ -1,8 +1,8 @@
--- Calculadora.
+-- Calculator.
 --
--- A conta em si mora no lib/expr; aqui e' so' a interface. O app tem abas (o campo `tab` de
--- cada widget, no mesmo esquema do apps/reactor.lua) e dois jeitos de digitar: o console, que
--- e' o padrao, e o teclado de botoes, que aparece por cima com F2.
+-- The math itself lives in lib/expr; this is only the interface. The app has tabs (each widget's
+-- `tab` field) and two ways of typing: the console, which is the default, and the button keypad,
+-- which F2 brings up.
 local ui = mosaic.ui
 local theme = mosaic.theme
 local expr = mosaic.lib("expr")
@@ -17,68 +17,68 @@ local three = mosaic.lib("three")
 local MAX_HIST = 200
 
 local ctx = { vars = {}, deg = false }
-local history = {}          -- { expr = , texto = , ok = }
-local recall = nil          -- posicao na navegacao com a seta para cima
-local mode = "conta"
+local history = {}          -- { expr = , text = , ok = }
+local recall = nil          -- position when walking back with the up arrow
+local mode = "math"
 local keypadOn = false
 
 local f = ui.form()
-local lista, box, estado, inserts
-local formaDD, ocoCB, espBox, dimBox, estadoBlocos
-local build, camada = nil, 1
-local tresD, malha, cortadas = false, nil, 0
-local giro, altura = 0.7, 0.5
-local tresDCB
-local fnBox, autoCB, estadoGraf
+local list, box, state, inserts
+local shapeDD, hollowCB, thickBox, dimBox, blockStatus
+local build, layer = nil, 1
+local threeD, model, dropped = false, nil, 0
+local spin, height = 0.7, 0.5
+local threeDCB
+local fnBox, autoCB, graphStatus
 local view = { x0 = -10, x1 = 10, y0 = -5, y1 = 5 }
-local curvas = {}
+local curves = {}
 local gctx = { vars = { x = 0 }, deg = false }
-local itensBox, stackDD, contDD, recBox, resBau, capBau, listaBau, estadoBaus
-local abas = {}
+local itemsBox, stackDD, contDD, recBox, chestResult, chestCap, chestList, chestStatus
+local tabNames = {}
 
--- ---------------------------------------------------------------- conta
+-- ---------------------------------------------------------------- math
 
 local function refreshStatus()
-    local partes = { "ans=" .. expr.format(ctx.vars.ans or 0) }
-    local nomes = {}
-    for k in pairs(ctx.vars) do if k ~= "ans" then nomes[#nomes + 1] = k end end
-    table.sort(nomes)
-    for _, k in ipairs(nomes) do partes[#partes + 1] = k .. "=" .. expr.format(ctx.vars[k]) end
-    local s = " " .. table.concat(partes, "  ")
-    local marca = ctx.deg and "DEG" or "RAD"
-    -- O modo de angulo fica encostado a direita; se o resto nao couber, ele e' o que fica.
-    local largura = tonumber(estado.w) or 20
-    s = strutil.ellipsis(s, math.max(1, largura - #marca - 2))
-    estado.text = strutil.pad(s, largura - #marca - 1) .. marca .. " "
+    local parts = { "ans=" .. expr.format(ctx.vars.ans or 0) }
+    local names = {}
+    for k in pairs(ctx.vars) do if k ~= "ans" then names[#names + 1] = k end end
+    table.sort(names)
+    for _, k in ipairs(names) do parts[#parts + 1] = k .. "=" .. expr.format(ctx.vars[k]) end
+    local s = " " .. table.concat(parts, "  ")
+    local mark = ctx.deg and "DEG" or "RAD"
+    -- The angle mode sits on the right; if the rest does not fit, it is what stays.
+    local width = tonumber(state.w) or 20
+    s = strutil.ellipsis(s, math.max(1, width - #mark - 2))
+    state.text = strutil.pad(s, width - #mark - 1) .. mark .. " "
 end
 
-local function push(texto, valor, ok)
-    history[#history + 1] = { expr = texto, texto = valor, ok = ok,
+local function push(text, value, ok)
+    history[#history + 1] = { expr = text, text = value, ok = ok,
         fg = (not ok) and colors.red or nil }
     if #history > MAX_HIST then table.remove(history, 1) end
-    lista:setItems(history)
-    -- Historico e' registro, nao lista de escolha: sem realce, so' rolando para o fim.
-    lista.selected = nil
-    lista.scroll = math.max(0, #history - (lista.h or 1))
+    list:setItems(history)
+    -- History is a record, not a list to pick from: no highlight, just scrolled to the end.
+    list.selected = nil
+    list.scroll = math.max(0, #history - (list.h or 1))
     recall = nil
 end
 
 local function evaluate()
-    local texto = box.text
-    if texto:match("^%s*$") then return end
-    local v, err, col, nome = expr.eval(texto, ctx)
+    local text = box.text
+    if text:match("^%s*$") then return end
+    local v, err, col, name = expr.eval(text, ctx)
     if v == nil then
-        push(texto, "erro: " .. tostring(err) .. (col and (" (col " .. col .. ")") or ""), false)
+        push(text, "error: " .. tostring(err) .. (col and (" (col " .. col .. ")") or ""), false)
     else
         ctx.vars.ans = v
-        push(texto, (nome and (nome .. " = ") or "") .. expr.format(v), true)
+        push(text, (name and (name .. " = ") or "") .. expr.format(v), true)
     end
     box:setText("")
     refreshStatus()
     f.dirty = true
 end
 
--- Seta para cima e para baixo andam pelo historico, como num terminal.
+-- Up and down walk through the history, as in a terminal.
 local function recallStep(dir)
     if #history == 0 then return end
     if recall == nil then
@@ -97,7 +97,7 @@ local function recallStep(dir)
     f.dirty = true
 end
 
--- ---------------------------------------------------------------- teclado e insercoes
+-- ---------------------------------------------------------------- keypad and insertions
 
 local function insert(s)
     box:insert(s)
@@ -115,108 +115,108 @@ local function backspace()
     f.dirty = true
 end
 
--- Uma linha do teclado: os botoes ficam lado a lado a partir de x = 2, e o que nao couber
--- na largura some em vez de vazar pela borda.
+-- One keypad row: buttons side by side from x = 2, and whatever does not fit the width is hidden
+-- instead of leaking past the edge.
 local function keyRow(bottom, specs)
-    local feitos = {}
+    local finished = {}
     for _, spec in ipairs(specs) do
         local b = f:add(ui.button {
-            x = 1, y = 1, bottom = bottom, text = spec[1], alt = spec[3], tab = "conta", pad = true,
+            x = 1, y = 1, bottom = bottom, text = spec[1], alt = spec[3], tab = "math", pad = true,
             onClick = spec[2],
         })
-        feitos[#feitos + 1] = b
+        finished[#finished + 1] = b
     end
-    -- Posiciona depois de existir: o `bottom` cuida do y, aqui so' o x.
-    local linha = { buttons = feitos }
-    linha.place = function(W)
+    -- Placed after it exists: `bottom` takes care of y, only x is set here.
+    local line = { buttons = finished }
+    line.place = function(W)
         local x = 2
-        for _, b in ipairs(feitos) do
+        for _, b in ipairs(finished) do
             b.x = x
-            b.visible = keypadOn and mode == "conta" and (x + b.w - 1) <= W
+            b.visible = keypadOn and mode == "math" and (x + b.w - 1) <= W
             x = x + b.w + 1
         end
     end
-    return linha
+    return line
 end
 
--- ---------------------------------------------------------------- abas
+-- ---------------------------------------------------------------- tabs
 
 local function setMode(m)
     mode = m
-    for _, b in ipairs(abas) do b.alt = (b.modo ~= m) end
+    for _, b in ipairs(tabNames) do b.alt = (b.mode ~= m) end
     f:showTab(m)
 end
 
 local function applyKeypad()
     for _, w in ipairs(f.widgets) do
-        if w.pad then w.visible = keypadOn and mode == "conta" end
+        if w.pad then w.visible = keypadOn and mode == "math" end
     end
     if inserts then
-        inserts.visible = (not keypadOn) and mode == "conta"
+        inserts.visible = (not keypadOn) and mode == "math"
         for _, b in ipairs(inserts.buttons) do b.visible = inserts.visible end
     end
     f:layout()
     f.dirty = true
 end
 
--- ---------------------------------------------------------------- montagem
+-- ---------------------------------------------------------------- assembly
 
--- De baixo para cima: abas, estado, entrada, teclado (ou fila), e o historico no que sobrar.
+-- Bottom to top: tabs, status, input, keypad (or row), and the history in what is left.
 local navX = 1
-local function aba(label, m)
+local function tabName(label, m)
     local b
     b = f:add(ui.button { x = navX, bottom = 0, text = label, pinned = true,
         alt = (m ~= mode), onClick = function() setMode(m) end })
-    b.modo = m
+    b.mode = m
     navX = navX + b:width() + 1
-    abas[#abas + 1] = b
+    tabNames[#tabNames + 1] = b
     return b
 end
-aba("Conta", "conta")
-aba("Blocos", "blocos")
-aba("Grafico", "grafico")
-aba("Baus", "baus")
--- Janela estreita: nome curto e sem vao, senao as ultimas abas saem da tela.
+tabName("Math", "math")
+tabName("Blocks", "blocks")
+tabName("Graph", "graph")
+tabName("Chests", "chests")
+-- Narrow window: short names and no gap, or the last tabs fall off the screen.
 local navFull = navX - 2
-abas[1].onLayout = function(_, W)
-    local curto, x = W < navFull, 1
-    for _, b in ipairs(abas) do
-        b.nome = b.nome or b.text
-        b.text = curto and b.nome:sub(1, 3) or b.nome
+tabNames[1].onLayout = function(_, W)
+    local short, x = W < navFull, 1
+    for _, b in ipairs(tabNames) do
+        b.name = b.name or b.text
+        b.text = short and b.name:sub(1, 3) or b.name
         b.x, b.w = x, #b.text + 2
-        x = x + b.w + (curto and 0 or 1)
+        x = x + b.w + (short and 0 or 1)
     end
 end
 
-estado = f:add(ui.status { bottom = 1, tab = "conta" })
-estado.onLayout = function() refreshStatus() end     -- o RAD/DEG acompanha a borda
-f:add(ui.label { x = 1, bottom = 2, text = ">", tab = "conta" })
-box = f:add(ui.textbox { x = 3, bottom = 2, w = -3, tab = "conta",
-    placeholder = "digite a conta e aperte Enter", onEnter = evaluate })
+state = f:add(ui.status { bottom = 1, tab = "math" })
+state.onLayout = function() refreshStatus() end     -- RAD/DEG follows the edge
+f:add(ui.label { x = 1, bottom = 2, text = ">", tab = "math" })
+box = f:add(ui.textbox { x = 3, bottom = 2, w = -3, tab = "math",
+    placeholder = "type the math and press Enter", onEnter = evaluate })
 
--- Fila curta do modo console: so' o que e' chato de digitar.
+-- Short row for console mode: only what is awkward to type.
 inserts = ui.row(f, { bottom = 3, items = {
-    { text = "&Funcoes", onClick = function()
-        local nomes = expr.functionNames()
+    { text = "&Functions", onClick = function()
+        local names = expr.functionNames()
         local opts = {}
-        for _, n in ipairs(nomes) do
+        for _, n in ipairs(names) do
             opts[#opts + 1] = { text = " " .. n .. "  -  " .. expr.functions[n].help }
         end
         local idx = ui.menu(opts, 2, 2, 34, { maxH = 12 })
         f.dirty = true
-        if idx then insert(nomes[idx] .. "(") end
+        if idx then insert(names[idx] .. "(") end
     end },
     { text = "sqrt(", alt = true, onClick = function() insert("sqrt(") end },
     { text = "^", alt = true, onClick = function() insert("^") end },
     { text = "pi", alt = true, onClick = function() insert("pi") end },
     { text = "ans", alt = true, onClick = function() insert("ans") end },
-    { text = "&Teclado", alt = true, onClick = function() keypadOn = true applyKeypad() end },
+    { text = "&Keypad", alt = true, onClick = function() keypadOn = true applyKeypad() end },
 } })
-for _, b in ipairs(inserts.buttons) do b.tab = "conta" end
+for _, b in ipairs(inserts.buttons) do b.tab = "math" end
 
--- Teclado: quatro linhas, digitos e operadores a esquerda, funcoes a direita.
+-- Keypad: four rows, digits and operators on the left, functions on the right.
 local function ins(s) return function() insert(s) end end
-local linhas = {
+local lines = {
     keyRow(6, { { "7", ins("7") }, { "8", ins("8") }, { "9", ins("9") }, { "/", ins("/") },
                 { "(", ins("("), true }, { ")", ins(")"), true }, { "^", ins("^"), true } }),
     keyRow(5, { { "4", ins("4") }, { "5", ins("5") }, { "6", ins("6") }, { "*", ins("*") },
@@ -226,42 +226,41 @@ local linhas = {
     keyRow(3, { { "0", ins("0") }, { ".", ins(".") }, { "+", ins("+") },
                 { "=", evaluate }, { "C", function() box:setText("") f.dirty = true end, true },
                 { "<-", backspace, true },
-                { "Fechar", function() keypadOn = false applyKeypad() end, true } }),
+                { "Close", function() keypadOn = false applyKeypad() end, true } }),
 }
 
-lista = f:add(ui.list {
-    x = 1, y = 1, w = "fill", tab = "conta",
-    empty = "Digite uma conta la embaixo e aperte Enter. Por exemplo: 2pi * 3",
+list = f:add(ui.list {
+    x = 1, y = 1, w = "fill", tab = "math",
+    empty = "Type some math below and press Enter. For example: 2pi * 3",
     render = function(it)
-        local largura = (tonumber(lista.w) or 20) - 1
+        local width = (tonumber(list.w) or 20) - 1
         if not it.ok then
-            -- Corta no fim, nao no meio: o comeco da mensagem e' o que diz o que houve.
-            return " " .. strutil.pad(it.expr .. "  " .. it.texto, largura)
+            -- Cuts at the end, not in the middle: the start of the message says what happened.
+            return " " .. strutil.pad(it.expr .. "  " .. it.text, width)
         end
-        local dir = it.texto
-        local espaco = largura - #dir - 2
-        if espaco < 6 then return " " .. strutil.ellipsis(it.expr .. " = " .. dir, largura) end
-        return " " .. strutil.pad(strutil.ellipsis(it.expr, espaco), espaco) .. " " .. dir
+        local dir = it.text
+        local space = width - #dir - 2
+        if space < 6 then return " " .. strutil.ellipsis(it.expr .. " = " .. dir, width) end
+        return " " .. strutil.pad(strutil.ellipsis(it.expr, space), space) .. " " .. dir
     end,
 })
--- A altura do historico depende do que esta em baixo, e isso muda com o teclado; nenhuma
--- ancora fixa daria conta, entao ela e calculada aqui.
-lista.onLayout = function(self, W, H)
-    for _, linha in ipairs(linhas) do linha.place(W) end
-    -- A fila quebra em mais de uma linha quando a janela e' estreita; usar H - 3 fixo
-    -- deixava a lista passar por cima dela.
+-- The history height depends on what is below it, and that changes with the keypad; no fixed anchor
+-- would do, so it is computed here.
+list.onLayout = function(self, W, H)
+    for _, line in ipairs(lines) do line.place(W) end
+    -- The row wraps onto more lines in a narrow window; a fixed H - 3 let the list run over it.
     local base = keypadOn and (H - 6) or math.min(inserts.y or (H - 3), H - 3)
     self.h = math.max(1, base - self.y)
 end
 
--- Poe os grupos de campos lado a lado a partir da linha y; o que nao cabe na largura desce.
--- Devolve a ultima linha usada.
-local function quebra(W, y, grupos)
+-- Lays groups of fields side by side from row y; what does not fit the width goes down. Returns the
+-- last row used.
+local function breaks(W, y, groups)
     local x = 1
-    for _, g in ipairs(grupos) do
-        local largura = -1
-        for _, w in ipairs(g) do largura = largura + (w.w or #w.text) + 1 end
-        if x > 1 and x + largura - 1 > W then x, y = 1, y + 1 end
+    for _, g in ipairs(groups) do
+        local width = -1
+        for _, w in ipairs(g) do width = width + (w.w or #w.text) + 1 end
+        if x > 1 and x + width - 1 > W then x, y = 1, y + 1 end
         for _, w in ipairs(g) do
             w.x, w.y = x, y
             x = x + (w.w or #w.text) + 1
@@ -270,47 +269,45 @@ local function quebra(W, y, grupos)
     return y
 end
 
--- ---------------------------------------------------------------- aba Blocos
+-- ---------------------------------------------------------------- Blocks tab
 
--- Quantos sub-pixels por bloco. Um bloco de 1 ponto vira ilegivel numa forma pequena, e
--- 4 pontos numa forma grande nao caberia: o desenho escolhe a maior escala que couber.
-local function escala(canvas, r)
+-- How many sub-pixels per block. 1 point per block is unreadable for a small shape, and 4 would not
+-- fit a large one: the drawing picks the largest scale that fits.
+local function scale(canvas, r)
     return math.max(1, math.min(math.floor(canvas.w / r.w), math.floor(canvas.h / r.d), 4))
 end
 
-local PREVIEW_TOP = 3          -- o layout da aba empurra para baixo em janela estreita
+local PREVIEW_TOP = 3          -- the tab layout pushes down in a narrow window
 
--- A malha so' e' montada quando o 3D esta ligado: numa forma grande ela custa mais que o
--- desenho, e no modo de camadas ninguem olha para ela.
-local function montarMalha()
-    if not build then malha = nil return end
-    local m, faltando = mesh.voxels(build.layers, build.w, build.h, build.d, { maxFaces = 6000 })
+-- The mesh is only built when 3D is on: for a large shape it costs more than the drawing, and
+-- nobody sees it in layer mode.
+local function buildMesh()
+    if not build then model = nil return end
+    local m, lacking = mesh.voxels(build.layers, build.w, build.h, build.d, { maxFaces = 6000 })
     m:center():normalizeScale()
-    -- Sem iluminacao direcional aqui, de proposito. Testado e pior: as faces do voxel sao
-    -- todas alinhadas aos eixos, entao ha seis normais so', e uma rampa de quatro degraus
-    -- joga as terracas em tons muito diferentes - a esfera vira listra dura. O topo/lado/base
-    -- que o mesh.voxels ja pinta e' orientacao, nao direcao, e por isso nao cria assimetria
-    -- entre esquerda e direita. Ver docs/3d-performance.md.
-    malha, cortadas = m, faltando
+    -- No directional light here, on purpose. Tested, and worse: voxel faces are all axis aligned,
+    -- so there are only six normals and a four-step ramp puts the terraces in very different tones.
+    -- The top/side/base that mesh.voxels already paints is orientation, not direction. See
+    -- docs/3d-performance.md.
+    model, dropped = m, lacking
 end
 
--- Canvas e quadro guardados entre desenhos, refeitos so' quando a janela muda de tamanho.
--- Criar os dois a cada quadro custava 0,47 ms medidos e fazia o z-buffer crescer do zero
--- toda vez, com uma duzia de recopias do vetor.
+-- Canvas and frame are kept between drawings and rebuilt only when the window changes size.
+-- Creating both on every frame cost a measured 0.47 ms and grew the z-buffer from zero each time.
 local canvas3d, frame3d, c3w, c3h
-local alvo3d = { 0, 0, 0 }
+local target3d = { 0, 0, 0 }
 
 local function draw3D(t, cols, rows)
-    if not malha then montarMalha() end
-    if not malha then return end
+    if not model then buildMesh() end
+    if not model then return end
     if not canvas3d or c3w ~= cols or c3h ~= rows then
         canvas3d = pixel.new(cols, rows, colors.black)
         frame3d = three.frame(canvas3d)
         c3w, c3h = cols, rows
     end
-    frame3d:orbit(alvo3d, 2.2, giro, altura)
+    frame3d:orbit(target3d, 2.2, spin, height)
     frame3d:clear(colors.black)
-    frame3d:draw({ { model = malha } })
+    frame3d:draw({ { model = model } })
     canvas3d:render(t, 1, PREVIEW_TOP)
 end
 
@@ -318,17 +315,17 @@ local function drawPreview(t)
     local W, H = t.getSize()
     local cols, rows = W, H - PREVIEW_TOP - 1
     if not build or cols < 4 or rows < 2 then return end
-    if tresD then return draw3D(t, cols, rows) end
+    if threeD then return draw3D(t, cols, rows) end
     local canvas = pixel.new(cols, rows, colors.black)
-    local grid = build.layers[camada]
+    local grid = build.layers[layer]
     if grid then
-        local s = escala(canvas, build)
+        local s = scale(canvas, build)
         local ox = math.floor((canvas.w - build.w * s) / 2)
         local oy = math.floor((canvas.h - build.d * s) / 2)
         for z = 1, build.d do
-            local linha = grid[z]
+            local line = grid[z]
             for x = 1, build.w do
-                if linha[x] then
+                if line[x] then
                     for dy = 0, s - 1 do
                         for dx = 0, s - 1 do
                             canvas:set(ox + (x - 1) * s + dx + 1, oy + (z - 1) * s + dy + 1, colors.white)
@@ -341,86 +338,86 @@ local function drawPreview(t)
     canvas:render(t, 1, PREVIEW_TOP)
 end
 
-local function statusBlocos()
-    if not build then estadoBlocos.text = " nada gerado ainda" return end
-    local partes = {
-        build.total .. " blocos",
-        mcmath.describe(build.total, mcmath.STACK, 27, "bau", "baus"),
+local function statusBlocks()
+    if not build then blockStatus.text = " nothing generated yet" return end
+    local parts = {
+        build.total .. " blocks",
+        mcmath.describe(build.total, mcmath.STACK, 27, "chest", "chests"),
         build.w .. "x" .. build.h .. "x" .. build.d,
     }
-    if tresD then
-        partes[#partes + 1] = (malha and malha:count() or 0) .. " tri"
-        if cortadas > 0 then partes[#partes + 1] = "CORTOU " .. cortadas .. " faces" end
-        partes[#partes + 1] = "setas giram"
+    if threeD then
+        parts[#parts + 1] = (model and model:count() or 0) .. " tri"
+        if dropped > 0 then parts[#parts + 1] = "CUT " .. dropped .. " faces" end
+        parts[#parts + 1] = "arrows turn"
     elseif build.h > 1 then
-        partes[#partes + 1] = "camada " .. camada .. "/" .. build.h .. " (" .. build.perLayer[camada] .. ")"
+        parts[#parts + 1] = "layer " .. layer .. "/" .. build.h .. " (" .. build.perLayer[layer] .. ")"
     end
-    estadoBlocos.text = " " .. strutil.ellipsis(table.concat(partes, " | "),
-        (tonumber(estadoBlocos.w) or 40) - 2)
+    blockStatus.text = " " .. strutil.ellipsis(table.concat(parts, " | "),
+        (tonumber(blockStatus.w) or 40) - 2)
 end
 
-local function gerar()
-    local shape = mcmath.shapes[formaDD.selected or 1]
-    local r, motivo = mcmath.build(shape.id, {
+local function generate()
+    local shape = mcmath.shapes[shapeDD.selected or 1]
+    local r, reason = mcmath.build(shape.id, {
         w = tonumber(dimBox.w.text), h = tonumber(dimBox.h.text), d = tonumber(dimBox.d.text),
-        hollow = ocoCB.checked, thickness = tonumber(espBox.text),
+        hollow = hollowCB.checked, thickness = tonumber(thickBox.text),
     })
-    if not r then ui.msgbox(tostring(motivo), "Blocos") return end
+    if not r then ui.msgbox(tostring(reason), "Blocks") return end
     build = r
-    malha = nil
-    camada = math.min(camada, r.h)
-    -- Os campos voltam com o que a forma realmente usou: circulo ignora profundidade,
-    -- esfera iguala os tres. Deixar o digitado na tela seria mentir sobre o desenho.
+    model = nil
+    layer = math.min(layer, r.h)
+    -- The fields come back with what the shape really used: a circle ignores depth, a sphere makes
+    -- all three equal. Leaving the typed values on screen would lie about the drawing.
     dimBox.w:setText(tostring(r.w))
     dimBox.h:setText(tostring(r.h))
     dimBox.d:setText(tostring(r.d))
-    statusBlocos()
+    statusBlocks()
     f.dirty = true
 end
 
 do
-    local nomes = {}
-    for _, sh in ipairs(mcmath.shapes) do nomes[#nomes + 1] = sh.name end
+    local names = {}
+    for _, sh in ipairs(mcmath.shapes) do names[#names + 1] = sh.name end
 
-    local forma = f:add(ui.label { text = "Forma:", tab = "blocos" })
-    formaDD = f:add(ui.dropdown { w = 12, items = nomes, selected = 3, tab = "blocos",
-        onChange = function() gerar() end })
-    ocoCB = f:add(ui.checkbox { text = "&Oco", tab = "blocos",
-        onChange = function() gerar() end })
-    local esp = f:add(ui.label { text = "Esp:", tab = "blocos" })
-    espBox = f:add(ui.textbox { w = 5, text = "1", tab = "blocos",
-        onEnter = function() gerar() end })
-    tresDCB = f:add(ui.checkbox { text = "&3D", tab = "blocos",
+    local shape = f:add(ui.label { text = "Shape:", tab = "blocks" })
+    shapeDD = f:add(ui.dropdown { w = 12, items = names, selected = 3, tab = "blocks",
+        onChange = function() generate() end })
+    hollowCB = f:add(ui.checkbox { text = "&Hollow", tab = "blocks",
+        onChange = function() generate() end })
+    local thick = f:add(ui.label { text = "Wall:", tab = "blocks" })
+    thickBox = f:add(ui.textbox { w = 5, text = "1", tab = "blocks",
+        onEnter = function() generate() end })
+    threeDCB = f:add(ui.checkbox { text = "&3D", tab = "blocks",
         onChange = function(_, v)
-            tresD = v
-            if v and not malha then montarMalha() end
-            statusBlocos()
+            threeD = v
+            if v and not model then buildMesh() end
+            statusBlocks()
             f.dirty = true
         end })
 
     dimBox = {}
     local dims = {}
-    for i, campo in ipairs({ { "w", "L:" }, { "h", "A:" }, { "d", "P:" } }) do
-        dims[i] = { f:add(ui.label { text = campo[2], tab = "blocos" }),
-            f:add(ui.textbox { w = 6, text = "15", tab = "blocos", onEnter = function() gerar() end }) }
-        dimBox[campo[1]] = dims[i][2]
+    for i, field in ipairs({ { "w", "W:" }, { "h", "H:" }, { "d", "D:" } }) do
+        dims[i] = { f:add(ui.label { text = field[2], tab = "blocks" }),
+            f:add(ui.textbox { w = 6, text = "15", tab = "blocks", onEnter = function() generate() end }) }
+        dimBox[field[1]] = dims[i][2]
     end
-    dims[4] = { f:add(ui.button { text = "&Gerar", tab = "blocos", onClick = gerar }) }
+    dims[4] = { f:add(ui.button { text = "&Build", tab = "blocks", onClick = generate }) }
 
-    estadoBlocos = f:add(ui.status { bottom = 1, tab = "blocos" })
-    estadoBlocos.onLayout = function(_, W)
-        local y = quebra(W, 1, { { forma, formaDD }, { ocoCB }, { esp, espBox }, { tresDCB } })
-        PREVIEW_TOP = quebra(W, y + 1, dims) + 1
+    blockStatus = f:add(ui.status { bottom = 1, tab = "blocks" })
+    blockStatus.onLayout = function(_, W)
+        local y = breaks(W, 1, { { shape, shapeDD }, { hollowCB }, { thick, thickBox }, { threeDCB } })
+        PREVIEW_TOP = breaks(W, y + 1, dims) + 1
     end
 end
 
--- ---------------------------------------------------------------- aba Grafico
+-- ---------------------------------------------------------------- Graph tab
 
-local GRAF_LEFT = 7          -- colunas 1..6 ficam para os numeros do eixo y
-local CORES = { colors.lime, colors.yellow }
+local GRAPH_LEFT = 7          -- columns 1..6 are for the y axis numbers
+local COLORS = { colors.lime, colors.yellow }
 
--- Rotulo de eixo curto: %.0f quando e' inteiro, duas casas quando nao, sem zero a toa.
-local function eixoLabel(v)
+-- Short axis label: %.0f for whole numbers, two places otherwise, with no trailing zeros.
+local function axisLabel(v)
     if math.abs(v) < 1e-9 then return "0" end
     if v == math.floor(v) and math.abs(v) < 1e5 then return string.format("%.0f", v) end
     local t = string.format("%.2f", v)
@@ -428,17 +425,17 @@ local function eixoLabel(v)
     return (t:gsub("%.$", ""))
 end
 
--- Le as duas caixas e prepara as funcoes. So' roda quando o texto muda, nao a cada quadro.
-local function compilar()
-    curvas = {}
-    for i, caixa in ipairs(fnBox) do
-        local texto = caixa.text
-        if texto and not texto:match("^%s*$") then
-            local fn, err, col = expr.compile(texto)
+-- Reads both boxes and prepares the functions. Only runs when the text changes, not on every frame.
+local function doCompile()
+    curves = {}
+    for i, box in ipairs(fnBox) do
+        local text = box.text
+        if text and not text:match("^%s*$") then
+            local fn, err, col = expr.compile(text)
             if not fn then
-                ui.msgbox("y" .. i .. ": " .. tostring(err) .. " (col " .. tostring(col) .. ")", "Grafico")
+                ui.msgbox("y" .. i .. ": " .. tostring(err) .. " (col " .. tostring(col) .. ")", "Graph")
             else
-                curvas[#curvas + 1] = { cor = CORES[i] or colors.white, fn = function(x)
+                curves[#curves + 1] = { color = COLORS[i] or colors.white, fn = function(x)
                     gctx.vars.x = x
                     gctx.deg = ctx.deg
                     return (fn(gctx))
@@ -448,73 +445,73 @@ local function compilar()
     end
 end
 
--- Quantas celulas o desenho ocupa. O rodape precisa do mesmo numero que o desenho, senao a
--- escala automatica que ele anuncia nao e' a que aparece na tela.
-local function grafCells()
+-- How many cells the drawing takes. The footer needs the same number as the drawing, or the
+-- automatic scale it announces is not the one on screen.
+local function graphCells()
     local W, H = (f.term or term.current()).getSize()
-    return W - GRAF_LEFT + 1, (H - 3) - 3 + 1
+    return W - GRAPH_LEFT + 1, (H - 3) - 3 + 1
 end
 
 local function statusGraf()
-    local cols, rows = grafCells()
-    if autoCB.checked and #curvas > 0 and cols >= 8 and rows >= 2 then
-        local serie = {}
-        for _, c in ipairs(curvas) do serie[#serie + 1] = { fn = c.fn } end
-        view.y0, view.y1 = plot.autoRange(serie, view, cols * 2)
+    local cols, rows = graphCells()
+    if autoCB.checked and #curves > 0 and cols >= 8 and rows >= 2 then
+        local series = {}
+        for _, c in ipairs(curves) do series[#series + 1] = { fn = c.fn } end
+        view.y0, view.y1 = plot.autoRange(series, view, cols * 2)
     end
-    local meio = (view.x0 + view.x1) / 2
-    local partes = { "x " .. eixoLabel(view.x0) .. ".." .. eixoLabel(view.x1),
-                     "y " .. eixoLabel(view.y0) .. ".." .. eixoLabel(view.y1),
-                     "x=" .. eixoLabel(meio) }
-    for i, c in ipairs(curvas) do
-        local ok, v = pcall(c.fn, meio)
-        partes[#partes + 1] = "y" .. i .. "=" .. ((ok and v) and expr.format(v) or "-")
+    local middle = (view.x0 + view.x1) / 2
+    local parts = { "x " .. axisLabel(view.x0) .. ".." .. axisLabel(view.x1),
+                     "y " .. axisLabel(view.y0) .. ".." .. axisLabel(view.y1),
+                     "x=" .. axisLabel(middle) }
+    for i, c in ipairs(curves) do
+        local ok, v = pcall(c.fn, middle)
+        parts[#parts + 1] = "y" .. i .. "=" .. ((ok and v) and expr.format(v) or "-")
     end
-    estadoGraf.text = " " .. strutil.ellipsis(table.concat(partes, " | "),
-        (tonumber(estadoGraf.w) or 40) - 2)
+    graphStatus.text = " " .. strutil.ellipsis(table.concat(parts, " | "),
+        (tonumber(graphStatus.w) or 40) - 2)
 end
 
-local function drawGrafico(t)
+local function drawGraph(t)
     local W, H = t.getSize()
-    local topo, base = 3, H - 3
-    local cols, rows = W - GRAF_LEFT + 1, base - topo + 1
+    local top, base = 3, H - 3
+    local cols, rows = W - GRAPH_LEFT + 1, base - top + 1
     if cols < 8 or rows < 2 then return end
 
     local canvas = pixel.new(cols, rows, colors.black)
-    local serie = {}
-    for _, c in ipairs(curvas) do serie[#serie + 1] = { fn = c.fn, color = c.cor } end
-    local marcas = plot.render(canvas, serie, view, { axis = colors.gray })
+    local series = {}
+    for _, c in ipairs(curves) do series[#series + 1] = { fn = c.fn, color = c.color } end
+    local marks = plot.render(canvas, series, view, { axis = colors.gray })
 
-    -- Cruz de leitura no meio da janela: e' o "onde estou" sem inventar um modo novo.
-    local meioPx = math.floor(canvas.w / 2)
-    for y = 1, canvas.h, 2 do canvas:set(meioPx, y, colors.red) end
-    canvas:render(t, GRAF_LEFT, topo)
+    -- A cross in the middle of the window: "where am I" without inventing a new mode.
+    local midPx = math.floor(canvas.w / 2)
+    for y = 1, canvas.h, 2 do canvas:set(midPx, y, colors.red) end
+    canvas:render(t, GRAPH_LEFT, top)
 
-    -- Numeros dos eixos, fora do canvas: celula com sub-pixel nao aceita texto.
+    -- Axis numbers, outside the canvas: a cell with sub-pixels takes no text.
     t.setBackgroundColor(theme.appBg)
     t.setTextColor(theme.mutedFg)
-    local usada = {}
-    for _, m in ipairs(marcas.yTicks) do
-        local linha = topo + math.floor((m[2] - 1) / 3)
-        if not usada[linha] and linha >= topo and linha <= base then
-            usada[linha] = true
-            t.setCursorPos(1, linha)
-            t.write(strutil.pad(strutil.ellipsis(eixoLabel(m[1]), 6), 6, "right"))
+    local used = {}
+    for _, m in ipairs(marks.yTicks) do
+        local line = top + math.floor((m[2] - 1) / 3)
+        if not used[line] and line >= top and line <= base then
+            used[line] = true
+            t.setCursorPos(1, line)
+            t.write(strutil.pad(strutil.ellipsis(axisLabel(m[1]), 6), 6, "right"))
         end
     end
     t.setCursorPos(1, base + 1)
     t.write(string.rep(" ", W))
-    for _, m in ipairs(marcas.xTicks) do
-        local col = GRAF_LEFT + math.floor((m[2] - 1) / 2)
-        local rot = eixoLabel(m[1])
+    for _, m in ipairs(marks.xTicks) do
+        local col = GRAPH_LEFT + math.floor((m[2] - 1) / 2)
+        local rot = axisLabel(m[1])
         local x = math.max(1, math.min(W - #rot, col - math.floor(#rot / 2)))
         t.setCursorPos(x, base + 1)
         t.write(rot)
     end
 end
 
-local function redesenhar()
-    compilar()
+local function repaint()
+    doCompile()
     statusGraf()
     f.dirty = true
 end
@@ -522,22 +519,22 @@ end
 do
     fnBox = {}
     for i = 1, 2 do
-        f:add(ui.label { x = 1, y = i, text = "y" .. i .. "=", tab = "grafico" })
-        fnBox[i] = f:add(ui.textbox { x = 5, y = i, w = -18, tab = "grafico",
-            text = i == 1 and "sin(x)" or "", placeholder = "funcao de x",
-            onEnter = function() redesenhar() f:setFocus(nil) end })
+        f:add(ui.label { x = 1, y = i, text = "y" .. i .. "=", tab = "graph" })
+        fnBox[i] = f:add(ui.textbox { x = 5, y = i, w = -18, tab = "graph",
+            text = i == 1 and "sin(x)" or "", placeholder = "function of x",
+            onEnter = function() repaint() f:setFocus(nil) end })
     end
-    autoCB = f:add(ui.checkbox { right = 1, y = 1, text = "&Auto", checked = true, tab = "grafico",
-        onChange = function() redesenhar() end })
-    f:add(ui.button { right = 1, y = 2, text = "&Desenhar", tab = "grafico",
-        onClick = function() redesenhar() end })
-    estadoGraf = f:add(ui.status { bottom = 1, tab = "grafico" })
+    autoCB = f:add(ui.checkbox { right = 1, y = 1, text = "&Auto", checked = true, tab = "graph",
+        onChange = function() repaint() end })
+    f:add(ui.button { right = 1, y = 2, text = "&Draw", tab = "graph",
+        onClick = function() repaint() end })
+    graphStatus = f:add(ui.status { bottom = 1, tab = "graph" })
 end
 
--- Setas andam pelo grafico, PageUp e PageDown aproximam e afastam. So' quando o foco nao
--- esta numa caixa de texto, senao a seta andaria o cursor do texto.
-local function noGrafico()
-    if mode ~= "grafico" then return false end
+-- Arrows move around the graph, PageUp and PageDown zoom. Only when the focus is not in a text box,
+-- or the arrow would move the text cursor.
+local function onGraph()
+    if mode ~= "graph" then return false end
     for _, c in ipairs(fnBox) do if f.focused == c then return false end end
     return true
 end
@@ -561,104 +558,104 @@ local function zoom(k)
     f.dirty = true
 end
 
--- ---------------------------------------------------------------- aba Baus
+-- ---------------------------------------------------------------- Chests tab
 
-local TAMANHOS = { "64", "16", "1" }
+local SIZES = { "64", "16", "1" }
 
-local function baseBau()
-    local st = tonumber(TAMANHOS[stackDD.selected or 1]) or mcmath.STACK
+local function chestBase()
+    local st = tonumber(SIZES[stackDD.selected or 1]) or mcmath.STACK
     local c = mcmath.containers[contDD.selected or 1]
     return st, c
 end
 
-local function calcBaus()
-    local st, c = baseBau()
-    local n = math.max(0, math.floor(tonumber(itensBox.text) or 0))
-    resBau.text = n .. " itens = " .. mcmath.describe(n, st, c.slots, c.name:lower(), c.plural)
-    local quantos = math.max(0, math.floor(tonumber(recBox.text) or 0))
-    capBau.text = "= " .. mcmath.capacity(quantos, st, c.slots) .. " itens"
-    estadoBaus.text = string.format(" %s: %d slots x %d = %d itens por %s",
+local function calcChests()
+    local st, c = chestBase()
+    local n = math.max(0, math.floor(tonumber(itemsBox.text) or 0))
+    chestResult.text = n .. " items = " .. mcmath.describe(n, st, c.slots, c.name:lower(), c.plural)
+    local howMany = math.max(0, math.floor(tonumber(recBox.text) or 0))
+    chestCap.text = "= " .. mcmath.capacity(howMany, st, c.slots) .. " items"
+    chestStatus.text = string.format(" %s: %d slots x %d = %d items per %s",
         c.name, c.slots, st, c.slots * st, c.name:lower())
     f.dirty = true
 end
 
--- Le tudo que estiver ligado ao computador. O CC nao diz o tamanho de stack de cada item,
--- entao a conta usa o tamanho escolhido em cima, e nao o do jogo.
-local function lerBaus()
-    local st, c = baseBau()
-    local ok, itens = pcall(hal.items)
-    if not ok or type(itens) ~= "table" then
-        ui.msgbox("Nao consegui ler: " .. tostring(itens), "Baus")
+-- Reads everything connected to the computer. CC does not give each item's stack size, so the math
+-- uses the size chosen above, not the game's.
+local function readChests()
+    local st, c = chestBase()
+    local ok, items = pcall(hal.items)
+    if not ok or type(items) ~= "table" then
+        ui.msgbox("Could not read: " .. tostring(items), "Chests")
         return
     end
-    local linhas = {}
-    for id, info in pairs(itens) do
-        linhas[#linhas + 1] = { nome = strutil.itemName(info.name or id), n = info.count or 0 }
+    local lines = {}
+    for id, info in pairs(items) do
+        lines[#lines + 1] = { name = strutil.itemName(info.name or id), n = info.count or 0 }
     end
-    table.sort(linhas, function(a, b) return a.n > b.n end)
-    if #linhas == 0 then
-        listaBau:setItems({ { nome = "nenhum inventario ligado no computador", n = -1 } })
+    table.sort(lines, function(a, b) return a.n > b.n end)
+    if #lines == 0 then
+        chestList:setItems({ { name = "no inventory connected to the computer", n = -1 } })
     else
-        listaBau:setItems(linhas)
+        chestList:setItems(lines)
     end
     f.dirty = true
 end
 
 do
-    local itens = f:add(ui.label { text = "Itens:", tab = "baus" })
-    itensBox = f:add(ui.textbox { w = 9, text = "1729", tab = "baus",
-        onEnter = calcBaus, onChange = calcBaus })
-    local st = f:add(ui.label { text = "St:", tab = "baus" })
-    stackDD = f:add(ui.dropdown { w = 6, items = TAMANHOS, tab = "baus",
-        onChange = calcBaus })
-    local rec = f:add(ui.label { text = "Rec:", tab = "baus" })
+    local items = f:add(ui.label { text = "Items:", tab = "chests" })
+    itemsBox = f:add(ui.textbox { w = 9, text = "1729", tab = "chests",
+        onEnter = calcChests, onChange = calcChests })
+    local st = f:add(ui.label { text = "St:", tab = "chests" })
+    stackDD = f:add(ui.dropdown { w = 6, items = SIZES, tab = "chests",
+        onChange = calcChests })
+    local rec = f:add(ui.label { text = "Rec:", tab = "chests" })
     do
-        local nomes = {}
-        for _, c in ipairs(mcmath.containers) do nomes[#nomes + 1] = c.name end
-        contDD = f:add(ui.dropdown { w = 14, items = nomes, tab = "baus",
-            onChange = calcBaus })
+        local names = {}
+        for _, c in ipairs(mcmath.containers) do names[#names + 1] = c.name end
+        contDD = f:add(ui.dropdown { w = 14, items = names, tab = "chests",
+            onChange = calcChests })
     end
 
-    resBau = f:add(ui.label { x = 1, y = 2, w = "fill", text = "", tab = "baus",
+    chestResult = f:add(ui.label { x = 1, y = 2, w = "fill", text = "", tab = "chests",
         fg = theme.accent })
 
-    local recip = f:add(ui.label { x = 1, y = 3, text = "Recip:", tab = "baus" })
-    recBox = f:add(ui.textbox { x = 8, y = 3, w = 6, text = "3", tab = "baus",
-        onEnter = calcBaus, onChange = calcBaus })
-    capBau = f:add(ui.label { x = 15, y = 3, w = -30, text = "", tab = "baus" })
-    local ler = f:add(ui.button { right = 1, y = 3, text = "&Ler baus", tab = "baus", onClick = lerBaus })
+    local into = f:add(ui.label { x = 1, y = 3, text = "Into:", tab = "chests" })
+    recBox = f:add(ui.textbox { x = 8, y = 3, w = 6, text = "3", tab = "chests",
+        onEnter = calcChests, onChange = calcChests })
+    chestCap = f:add(ui.label { x = 15, y = 3, w = -30, text = "", tab = "chests" })
+    local parse = f:add(ui.button { right = 1, y = 3, text = "&Read", tab = "chests", onClick = readChests })
 
-    estadoBaus = f:add(ui.status { bottom = 1, tab = "baus" })
-    estadoBaus.onLayout = function(_, W)
-        local y = quebra(W, 1, { { itens, itensBox }, { st, stackDD }, { rec, contDD } })
-        resBau.y = y + 1
-        recip.y, recBox.y, capBau.y, ler.y = y + 2, y + 2, y + 2, y + 2
-        listaBau.y = y + 4
+    chestStatus = f:add(ui.status { bottom = 1, tab = "chests" })
+    chestStatus.onLayout = function(_, W)
+        local y = breaks(W, 1, { { items, itemsBox }, { st, stackDD }, { rec, contDD } })
+        chestResult.y = y + 1
+        into.y, recBox.y, chestCap.y, parse.y = y + 2, y + 2, y + 2, y + 2
+        chestList.y = y + 4
     end
-    listaBau = f:add(ui.list { x = 1, y = 5, w = "fill", fillTo = estadoBaus, tab = "baus",
-        items = { { nome = "clique em Ler baus para contar o que esta ligado no computador",
+    chestList = f:add(ui.list { x = 1, y = 5, w = "fill", fillTo = chestStatus, tab = "chests",
+        items = { { name = "click Read to count what is connected to the computer",
             n = -1 } },
         render = function(it)
-            local largura = (tonumber(listaBau.w) or 40) - 1
-            if it.n < 0 then return " " .. it.nome end
-            local st, c = baseBau()
+            local width = (tonumber(chestList.w) or 40) - 1
+            if it.n < 0 then return " " .. it.name end
+            local st, c = chestBase()
             local dir = mcmath.describe(it.n, st, c.slots, c.name:lower(), c.plural)
-            local espaco = largura - #dir - 2
-            if espaco < 6 then return " " .. strutil.ellipsis(it.nome .. " " .. dir, largura) end
-            return " " .. strutil.pad(strutil.ellipsis(it.nome, espaco), espaco) .. " " .. dir
+            local space = width - #dir - 2
+            if space < 6 then return " " .. strutil.ellipsis(it.name .. " " .. dir, width) end
+            return " " .. strutil.pad(strutil.ellipsis(it.name, space), space) .. " " .. dir
         end })
 end
 
 f.onDraw = function(_, t)
-    if mode == "blocos" then drawPreview(t)
-    elseif mode == "grafico" then drawGrafico(t) end
+    if mode == "blocks" then drawPreview(t)
+    elseif mode == "graph" then drawGraph(t) end
 end
 
--- ---------------------------------------------------------------- eventos
+-- ---------------------------------------------------------------- events
 
 f.onEvent = function(_, ev, a)
     if ev == "key" then
-        if a == keys.f2 and mode == "conta" then
+        if a == keys.f2 and mode == "math" then
             keypadOn = not keypadOn
             applyKeypad()
             return true
@@ -667,7 +664,7 @@ f.onEvent = function(_, ev, a)
             refreshStatus()
             f.dirty = true
             return true
-        elseif noGrafico() then
+        elseif onGraph() then
             if a == keys.left then pan(-0.2, 0) return true
             elseif a == keys.right then pan(0.2, 0) return true
             elseif a == keys.up then pan(0, 0.2) return true
@@ -675,23 +672,23 @@ f.onEvent = function(_, ev, a)
             elseif a == keys.pageUp then zoom(0.5) return true
             elseif a == keys.pageDown then zoom(2) return true
             end
-        elseif mode == "blocos" and tresD and build then
-            local passo = 0.25
-            if a == keys.left then giro = giro - passo f.dirty = true return true
-            elseif a == keys.right then giro = giro + passo f.dirty = true return true
+        elseif mode == "blocks" and threeD and build then
+            local step = 0.25
+            if a == keys.left then spin = spin - step f.dirty = true return true
+            elseif a == keys.right then spin = spin + step f.dirty = true return true
             elseif a == keys.up then
-                altura = math.min(1.4, altura + passo) f.dirty = true return true
+                height = math.min(1.4, height + step) f.dirty = true return true
             elseif a == keys.down then
-                altura = math.max(-1.4, altura - passo) f.dirty = true return true
+                height = math.max(-1.4, height - step) f.dirty = true return true
             end
-        elseif mode == "blocos" and build and build.h > 1 then
+        elseif mode == "blocks" and build and build.h > 1 then
             if a == keys.pageUp then
-                camada = math.min(build.h, camada + 1) statusBlocos() f.dirty = true return true
+                layer = math.min(build.h, layer + 1) statusBlocks() f.dirty = true return true
             elseif a == keys.pageDown then
-                camada = math.max(1, camada - 1) statusBlocos() f.dirty = true return true
+                layer = math.max(1, layer - 1) statusBlocks() f.dirty = true return true
             end
         end
-        if mode == "conta" and f.focused == box then
+        if mode == "math" and f.focused == box then
             if a == keys.up then recallStep(-1) return true
             elseif a == keys.down then recallStep(1) return true end
         end
@@ -699,11 +696,11 @@ f.onEvent = function(_, ev, a)
 end
 
 applyKeypad()
-setMode("conta")
+setMode("math")
 f:layout()
-gerar()
-redesenhar()
-calcBaus()
+generate()
+repaint()
+calcChests()
 refreshStatus()
 f:setFocus(box)
 f:run()

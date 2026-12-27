@@ -1,30 +1,29 @@
 #!/usr/bin/env node
-// Relay do Mosaic OS: ponte entre os computadores do Minecraft e voce (ou uma IA).
+// Mosaic OS relay: the bridge between the Minecraft computers and you (or an AI).
 //
-//   node relay.js                 porta 8765, token gerado em .token
-//   PORT=9000 node relay.js       outra porta
-//   TOKEN=segredo node relay.js   token fixo
+//   node relay.js                 port 8765, token generated into .token
+//   PORT=9000 node relay.js       another port
+//   TOKEN=secret node relay.js    fixed token
 //
-// Os computadores conectam em  ws://<ip>:<porta>/ws/computer
-// O painel web fica em         http://<ip>:<porta>/
+// Computers connect to    ws://<ip>:<port>/ws/computer
+// The web dashboard is at http://<ip>:<port>/
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
-const gateway = require('./gateway.js');
-const musica = require('./musica.js');
+const music = require('./music.js');
 
-// O relay morreu uma vez com codigo 4 e NENHUMA mensagem, depois de os tres computadores do
-// servidor caírem e reconectarem varias vezes seguidas. Sem rastro nao da' para consertar,
-// entao o motivo passa a sair na tela antes de o processo ir embora.
+// The relay once died with code 4 and NO message, after three computers kept dropping and
+// reconnecting. Without a trace there is nothing to fix, so the reason is printed before the
+// process goes away.
 //
-// Sai mesmo assim, de proposito: seguir vivo depois de uma excecao nao tratada e' seguir com
-// estado que ninguem sabe se presta. Quem cuida de levantar de novo e' quem iniciou o relay.
-for (const evento of ['uncaughtException', 'unhandledRejection']) {
-  process.on(evento, (erro) => {
-    console.error(`\n[relay] ${evento}:`, (erro && erro.stack) || erro);
+// It still exits, on purpose: living on after an unhandled exception means running on state nobody
+// can vouch for. Restarting is up to whoever started the relay.
+for (const event of ['uncaughtException', 'unhandledRejection']) {
+  process.on(event, (error) => {
+    console.error(`\n[relay] ${event}:`, (error && error.stack) || error);
     process.exit(1);
   });
 }
@@ -47,7 +46,7 @@ const TOKEN = loadToken();
 const computers = new Map();
 /** requestId -> { resolve, reject, timer } */
 const pending = new Map();
-/** clientes SSE */
+/** SSE clients */
 const listeners = new Set();
 const eventLog = [];
 let nextRequestId = 1;
@@ -63,12 +62,12 @@ function broadcast(type, payload) {
 
 function ask(id, message, timeoutMs) {
   const computer = computers.get(String(id));
-  if (!computer) return Promise.reject(new Error(`computador ${id} nao esta conectado`));
+  if (!computer) return Promise.reject(new Error(`computer ${id} is not connected`));
   const reqId = nextRequestId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(reqId);
-      reject(new Error('o computador nao respondeu a tempo'));
+      reject(new Error('the computer did not answer in time'));
     }, timeoutMs || TIMEOUT);
     pending.set(reqId, { resolve, reject, timer, ws: computer.ws });
     computer.ws.send(JSON.stringify({ ...message, id: reqId }));
@@ -94,11 +93,11 @@ function readBody(req) {
     let data = '', size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > 1024 * 1024) { reject(new Error('corpo grande demais')); return; }
+      if (size > 1024 * 1024) { reject(new Error('body too large')); return; }
       data += c;
     });
     req.on('error', reject);
-    req.on('aborted', () => reject(new Error('requisicao interrompida')));
+    req.on('aborted', () => reject(new Error('request interrupted')));
     req.on('end', () => resolve(data));
   });
 }
@@ -124,7 +123,7 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  // Ping publico: usado pelo botao "Testar" nas Configuracoes do OS.
+  // Public ping: used by the "Test" button in the OS Settings.
   if (route === '/api/ping') return json(res, 200, { ok: true, name: 'mosaic-relay', computers: computers.size });
 
   if (route === '/' || route === '/index.html') {
@@ -133,69 +132,51 @@ const server = http.createServer(async (req, res) => {
     return res.end(fs.readFileSync(file));
   }
 
-  // Servir o /os do repositorio, para o computador do jogo puxar um arquivo alterado sem
-  // passar pelo GitHub. E' so' para desenvolvimento: no jogo o caminho normal continua
-  // sendo o app "Atualizar OS", que confere sha1 contra o manifest.
+  // Serves the repository's /os so an in-game computer can pull a changed file without going
+  // through GitHub. Development only: in the game the normal path is still the "Update OS" app,
+  // which checks sha1 against the manifest.
   //
-  //   http.get("http://<relay>/dev/<token>/lib/powah.lua")
+  //   http.get("http://<relay>/dev/<token>/lib/audio.lua")
   //
-  // O token vai no caminho porque o `http.get` do CC:T 1.101 aceita cabecalho, mas um
-  // caminho simples e' menos coisa para errar de dentro do jogo. E o caminho e' resolvido
-  // contra os/ e conferido depois: sem isso, "../../.." leria o disco inteiro.
+  // The token goes in the path because that is less to get wrong from inside the game than a
+  // header. The path is resolved against os/ and checked afterwards: without that, "../../.." would
+  // read the whole disk.
   const dev = route.match(/^\/dev\/([^/]+)\/(.+)$/);
   if (dev) {
-    if (dev[1] !== TOKEN) return json(res, 401, { error: 'token invalido' });
+    if (dev[1] !== TOKEN) return json(res, 401, { error: 'invalid token' });
     const base = path.resolve(__dirname, '..', 'os');
     const file = path.resolve(base, dev[2]);
     if (!file.startsWith(base + path.sep) || !fs.existsSync(file)) {
-      return json(res, 404, { error: 'nao encontrado' });
+      return json(res, 404, { error: 'not found' });
     }
-    if (!fs.statSync(file).isFile()) return json(res, 404, { error: 'nao encontrado' });
+    if (!fs.statSync(file).isFile()) return json(res, 404, { error: 'not found' });
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end(fs.readFileSync(file));
   }
 
-  if (!route.startsWith('/api/')) return json(res, 404, { error: 'nao encontrado' });
-  if (!authorized(req)) return json(res, 401, { error: 'token invalido ou ausente' });
+  if (!route.startsWith('/api/')) return json(res, 404, { error: 'not found' });
+  if (!authorized(req)) return json(res, 401, { error: 'invalid or missing token' });
 
   try {
     if (route === '/api/computers' && req.method === 'GET') return json(res, 200, computerList());
 
-    // ------------------------------------------------------------ porta para a internet
-    // O computador do jogo nao fala com o site: pede aqui e recebe blocos prontos. O
-    // trabalho de HTML fica no Node porque no CC ele nao cabe - 51 colunas, Lua 5.1 e um
-    // teto de 7 segundos por passo.
-    if (route === '/api/web' && req.method === 'GET') {
-      const alvo = url.searchParams.get('url');
-      if (!alvo) return json(res, 400, { error: 'falta ?url=' });
-      const doc = await gateway.pagina(alvo);
-      return json(res, doc.erro ? 502 : 200, doc);
-    }
-
-    if (route === '/api/busca' && req.method === 'GET') {
-      const termo = url.searchParams.get('q');
-      if (!termo) return json(res, 400, { error: 'falta ?q=' });
-      const doc = await gateway.busca(termo);
-      return json(res, doc.erro ? 502 : 200, doc);
-    }
-
-    // O que esta instalado nesta maquina. O app pergunta antes de prometer alguma coisa.
+    // What is installed on this machine. The app asks before promising anything.
     if (route === '/api/deps' && req.method === 'GET') {
-      return json(res, 200, await musica.dependencias(url.searchParams.get('recarrega') === '1'));
+      return json(res, 200, await music.dependencies(url.searchParams.get('reload') === '1'));
     }
 
-    if (route === '/api/musica' && req.method === 'GET') {
+    if (route === '/api/music' && req.method === 'GET') {
       const q = url.searchParams.get('q');
-      if (!q) return json(res, 400, { error: 'falta ?q=' });
-      const meta = await musica.resolve(q);
-      return json(res, meta.erro ? 502 : 200, meta);
+      if (!q) return json(res, 400, { error: 'missing ?q=' });
+      const meta = await music.resolve(q);
+      return json(res, meta.error ? 502 : 200, meta);
     }
 
-    // Pedaco de audio cru. Fora do json() de proposito: sao bytes, nao texto.
+    // A raw audio chunk. Outside json() on purpose: it is bytes, not text.
     const bl = route.match(/^\/api\/audio\/([0-9a-f]{16})\/(\d+)$/);
     if (bl && req.method === 'GET') {
-      const buf = musica.bloco(bl[1], parseInt(bl[2], 10));
-      if (!buf) return json(res, 404, { error: 'nao ha esse pedaco' });
+      const buf = music.chunk(bl[1], parseInt(bl[2], 10));
+      if (!buf) return json(res, 404, { error: 'there is no such chunk' });
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Content-Length': buf.length,
@@ -216,7 +197,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const m = route.match(/^\/api\/computers\/(\d+)\/(.+)$/);
-    if (!m) return json(res, 404, { error: 'rota desconhecida' });
+    if (!m) return json(res, 404, { error: 'unknown route' });
     const [, id, action] = m;
     const body = req.method === 'GET' || req.method === 'DELETE' ? {} : JSON.parse((await readBody(req)) || '{}');
 
@@ -237,15 +218,15 @@ const server = http.createServer(async (req, res) => {
 
     if (action === 'file') {
       const p = url.searchParams.get('path');
-      if (!p) return json(res, 400, { error: 'informe ?path=' });
+      if (!p) return json(res, 400, { error: '?path= is required' });
       if (req.method === 'GET') return json(res, 200, await ask(id, { type: 'fs.read', path: p }));
       if (req.method === 'PUT') return json(res, 200, await ask(id, { type: 'fs.write', path: p, content: body.content !== undefined ? body.content : '' }));
       if (req.method === 'DELETE') return json(res, 200, await ask(id, { type: 'fs.delete', path: p }));
-      return json(res, 405, { error: 'metodo nao suportado' });
+      return json(res, 405, { error: 'method not supported' });
     }
 
     if (simple[action]) return json(res, 200, await simple[action]());
-    return json(res, 404, { error: 'acao desconhecida: ' + action });
+    return json(res, 404, { error: 'unknown action: ' + action });
   } catch (err) {
     return json(res, 502, { error: err.message });
   }
@@ -257,8 +238,8 @@ const wss = new WebSocketServer({ server, path: '/ws/computer', maxPayload: 1024
 wss.on('connection', (ws, req) => {
   const header = req.headers.authorization || '';
   if (header.replace(/^Bearer\s+/i, '') !== TOKEN) {
-    ws.close(1008, 'token invalido');
-    console.log(`[relay] conexao recusada (token) de ${req.socket.remoteAddress}`);
+    ws.close(1008, 'invalid token');
+    console.log(`[relay] connection refused (token) from ${req.socket.remoteAddress}`);
     return;
   }
   let id = null;
@@ -271,13 +252,13 @@ wss.on('connection', (ws, req) => {
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
     if (msg.type === 'hello') {
       if (id !== null || !Number.isSafeInteger(msg.id) || msg.id < 0) {
-        ws.close(1008, 'identidade invalida'); return;
+        ws.close(1008, 'invalid identity'); return;
       }
       const previous = computers.get(String(msg.id));
-      if (previous) previous.ws.close(1008, 'conexao substituida');
+      if (previous) previous.ws.close(1008, 'connection replaced');
       id = String(msg.id);
       computers.set(id, { ws, info: msg, connectedAt: Date.now(), lastSeen: Date.now(), address });
-      console.log(`[relay] computador #${id} (${msg.label || 'sem nome'}) conectado de ${address}`);
+      console.log(`[relay] computer #${id} (${msg.label || 'no name'}) connected from ${address}`);
       broadcast('connected', { computer: computerList().find((c) => String(c.id) === id) });
       return;
     }
@@ -295,19 +276,19 @@ wss.on('connection', (ws, req) => {
     clearTimeout(wait.timer);
     pending.delete(msg.id);
     if (msg.ok) wait.resolve(msg.result === undefined ? true : msg.result);
-    else wait.reject(new Error(msg.error || 'erro no computador'));
+    else wait.reject(new Error(msg.error || 'error on the computer'));
   });
 
   ws.on('close', () => {
     for (const [requestId, wait] of pending) {
       if (wait.ws === ws) {
         clearTimeout(wait.timer); pending.delete(requestId);
-        wait.reject(new Error('computador desconectou'));
+        wait.reject(new Error('the computer disconnected'));
       }
     }
     if (id && computers.get(id) && computers.get(id).ws === ws) {
       computers.delete(id);
-      console.log(`[relay] computador #${id} desconectou`);
+      console.log(`[relay] computer #${id} disconnected`);
       broadcast('disconnected', { computer: Number(id) });
     }
   });
@@ -323,16 +304,16 @@ server.listen(PORT, HOST, () => {
   console.log('');
   console.log('  Mosaic OS - relay');
   console.log('  ─────────────────────────────────────────────');
-  console.log(`  Painel:      http://localhost:${PORT}/`);
+  console.log(`  Dashboard:   http://localhost:${PORT}/`);
   console.log(`  Token:       ${TOKEN}`);
   console.log('');
-  console.log('  No jogo, em Configuracoes, coloque:');
-  for (const ip of ips.length ? ips : ['<seu-ip>']) {
+  console.log('  In the game, open Settings > Relay and enter:');
+  for (const ip of ips.length ? ips : ['<your-ip>']) {
     console.log(`     ws://${ip}:${PORT}/ws/computer`);
   }
   console.log(`     token: ${TOKEN}`);
   console.log('');
-  console.log('  Para o servidor do seu amigo enxergar seu PC, use o IP do Radmin/Hamachi');
-  console.log('  (ou libere a porta no roteador). Detalhes em relay/README.md.');
+  console.log('  For a friend\'s server to reach your PC, use your Radmin/Hamachi IP');
+  console.log('  (or forward the port on your router). Details in relay/README.md.');
   console.log('');
 });

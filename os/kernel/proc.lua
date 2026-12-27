@@ -1,15 +1,15 @@
--- Scheduler de processos (coroutines cooperativas) + roteamento de eventos + API global `mosaic`.
+-- Process scheduler (cooperative coroutines) + event routing + the global `mosaic` API.
 local wm = require("kernel.wm")
 local theme = require("kernel.theme")
 
 local proc = {}
-local procs, byId = {}, {}      -- procs = z-order (1 = fundo)
+local procs, byId = {}, {}      -- procs = z-order (1 = back)
 local nextId = 1
 local dirty = true
 local mouseOwner, drag
-local lastTitle                 -- ultimo clique numa barra de titulo, para o clique duplo
+local lastTitle                 -- last click on a title bar, for the double click
 local clockTimer
-local held = {}                 -- teclas seguradas (para Alt+Tab)
+local held = {}                 -- held keys (for Alt+Tab)
 local exiting = false
 proc.current = nil
 proc.focus = nil
@@ -19,9 +19,9 @@ local RUNNER = "/os/kernel/runner.lua"
 
 local function pack(...) return { n = select("#", ...), ... } end
 
--- Som do sistema. Carregado tarde e sempre dentro de pcall: computador sem alto-falante e'
--- o caso normal, e nenhum barulho vale derrubar o compositor. O `false` marca "ja tentei e
--- nao tem", para nao repetir o require a cada janela.
+-- System sound. Loaded late and always inside pcall: a computer with no speaker is the normal case,
+-- and no noise is worth bringing the compositor down. `false` means "tried, not there", so the
+-- require is not repeated for every window.
 local audio
 local function sfx(name)
     if audio == nil then
@@ -48,7 +48,7 @@ end
 local function log(msg) safeLog("kernel", msg) end
 proc.log = log
 
--- ---------------------------------------------------------------- foco / z-order
+-- ---------------------------------------------------------------- focus / z-order
 function proc.raise(p)
     if p.bottom then return end
     for i, q in ipairs(procs) do
@@ -75,7 +75,7 @@ local function refocus()
     proc.setFocus(nil)
 end
 
--- ---------------------------------------------------------------- ciclo de vida
+-- ---------------------------------------------------------------- life cycle
 function proc.exit(p)
     if p.dead then return end
     p.dead = true
@@ -85,7 +85,7 @@ function proc.exit(p)
     end
     byId[p.id] = nil
     if p.onExit then pcall(p.onExit, p) end
-    if not p.hidden and not p.popup and not p.silent then sfx("fechar") end
+    if not p.hidden and not p.popup and not p.silent then sfx("close") end
     os.queueEvent("proc_exit", p.id)
     if proc.focus == p then proc.focus = nil refocus() end
     dirty = true
@@ -93,9 +93,9 @@ end
 
 proc.kill = proc.exit
 
--- Fechar fecha no primeiro clique. O programa recebe o `terminate` para arrumar a casa (os
--- demos devolvem a paleta), e quem sobrevive a ele morre aqui: num Terminal, o `terminate` so'
--- derruba o programa de dentro, e a janela ficava aberta mostrando "Terminated".
+-- Closing closes on the first click. The program gets `terminate` to tidy up, and whoever survives
+-- it dies here: in a Terminal, `terminate` only stops the inner program, and the window stayed open
+-- showing "Terminated".
 function proc.terminate(p)
     if p.noclose then return end
     if p ~= proc.current then proc.resume(p, "terminate") end
@@ -107,26 +107,26 @@ function proc.crash(p, err)
     if debug and debug.traceback then tb = debug.traceback(p.co, tostring(err)) or tb end
     log("CRASH [" .. p.id .. " " .. tostring(p.title) .. "] " .. tb)
     safeLog("crash", tostring(p.title) .. "\n" .. tb)
-    -- Um som so'. Sem o `silent`, sairiam tres: fechar do processo que caiu, erro, e abrir
-    -- da janela de erro.
+    -- A single sound. Without `silent` there would be three: the crashed process closing, the
+    -- error, and the error window opening.
     p.silent = true
-    sfx("erro")
+    sfx("error")
     proc.exit(p)
     if p.hidden then
-        wm.toast("Servico " .. tostring(p.title) .. " caiu: " .. tostring(err):sub(1, 40), 6)
+        wm.toast("Service " .. tostring(p.title) .. " crashed: " .. tostring(err):sub(1, 40), 6)
         return
     end
     proc.spawn {
-        title = "Erro: " .. tostring(p.title),
+        title = "Error: " .. tostring(p.title),
         silent = true,
         w = math.min(wm.W - 2, 46), h = 8,
         fn = function()
-            mosaic.ui.msgbox(tostring(err), "O programa fechou com erro")
+            mosaic.ui.msgbox(tostring(err), "The program closed with an error")
         end,
     }
 end
 
--- Resume com filtro de evento, captura de term.redirect e isolamento de erro.
+-- Resume with event filter, term.redirect capture and error isolation.
 function proc.resume(p, ...)
     if p.dead then return end
     local ev = (...)
@@ -134,8 +134,8 @@ function proc.resume(p, ...)
     local prevCur = proc.current
     proc.current = p
     local prevTerm = term.redirect(p.term)
-    -- Quem mandou fechar foi a pessoa: morrer de "Terminated" nao e' erro, entao nem o runner
-    -- segura a janela para ler a mensagem, nem o kernel abre uma janela de erro por cima.
+    -- The person asked to close it: dying of "Terminated" is not an error, so neither the runner
+    -- holds the window nor the kernel opens an error window on top.
     local closing, hold = ev == "terminate", p.holdOnError
     if closing then p.holdOnError = false end
     local ok, res = coroutine.resume(p.co, ...)
@@ -179,8 +179,8 @@ function proc.makeMultishell(p)
     return ms
 end
 
--- Quadro novo so' quando algum programa escreveu na janela dele. Antes todo evento repassado
--- (um timer de servico, por exemplo) recompunha a tela inteira, mesmo sem nada ter mudado.
+-- A new frame only when some program wrote to its window. Every forwarded event (a service timer,
+-- say) used to recompose the whole screen with nothing changed.
 local DRAWS = { "write", "blit", "clear", "clearLine", "scroll", "setCursorPos", "setCursorBlink" }
 local function watchDraws(win)
     for _, name in ipairs(DRAWS) do
@@ -221,13 +221,13 @@ function proc.spawn(spec)
     end)
     if p.bottom then table.insert(procs, 1, p) else table.insert(procs, p) end
     byId[p.id] = p
-    if not p.hidden and not p.popup and not p.bottom and not spec.silent then sfx("abrir") end
+    if not p.hidden and not p.popup and not p.bottom and not spec.silent then sfx("open") end
     if not p.hidden and not p.minimized then proc.setFocus(p) end
     proc.resume(p)
     return p
 end
 
--- Roda um programa (arquivo) dentro do shell da ROM, numa janela nova.
+-- Runs a program (file) inside the ROM shell, in a new window.
 function proc.launch(path, args, spec)
     spec = spec or {}
     args = args or {}
@@ -238,18 +238,18 @@ function proc.launch(path, args, spec)
     return proc.spawn(spec)
 end
 
--- Shell interativo numa janela.
+-- Interactive shell in a window.
 function proc.launchShell(spec)
     spec = spec or {}
     spec.runPath = SHELL
     spec.args = pack()
-    -- O shell da ROM so roda /rom/startup.lua quando nao tem shell pai: passamos o do boot.
+    -- The ROM shell only runs /rom/startup.lua when it has no parent shell: we pass the boot one.
     spec.env = spec.env or setmetatable({ shell = proc.parentShell }, { __index = _G })
     spec.title = spec.title or "Terminal"
     return proc.spawn(spec)
 end
 
--- Roda uma linha de comando ("edit /home/x.lua") no shell da ROM e sai quando terminar.
+-- Runs a command line ("edit /home/x.lua") in the ROM shell and exits when it ends.
 function proc.runCommand(cmd, spec)
     spec = spec or {}
     local words = {}
@@ -261,7 +261,7 @@ function proc.runCommand(cmd, spec)
     return proc.spawn(spec)
 end
 
--- Servico em segundo plano (sem janela).
+-- Background service (no window).
 function proc.daemon(name, path, args)
     return proc.launch(path, args, { title = name, hidden = true, daemon = true, holdOnError = false })
 end
@@ -270,7 +270,7 @@ function proc.list() return procs end
 function proc.get(id) return byId[id] end
 function proc.markDirty() dirty = true end
 
--- ---------------------------------------------------------------- roteamento
+-- ---------------------------------------------------------------- routing
 local function broadcast(ev)
     local snap = {}
     for i = #procs, 1, -1 do snap[#snap + 1] = procs[i] end
@@ -285,25 +285,25 @@ local function cycleFocus()
         if p.win and not p.hidden and not p.bottom and not p.popup then vis[#vis + 1] = p end
     end
     if #vis == 0 then return end
-    -- vis esta em z-order; se o topo ja esta focado, vai para o mais ao fundo
+    -- vis is in z-order; if the top one already has focus, go to the one furthest back
     local target = vis[#vis]
     if target == proc.focus then target = vis[1] end
     proc.raise(target) proc.setFocus(target)
 end
 
--- Cursor por teclado. Enquanto ligado, o kernel ENGOLE setas/Enter/Esc: se os apps tambem
--- vissem essas teclas, a lista rolaria junto com o cursor. O clique sai como um mouse_click
--- de verdade na fila de eventos, entao cai no mesmo caminho do mouse e nenhum app muda.
+-- Keyboard pointer. While on, the kernel SWALLOWS arrows/Enter/Esc: if apps saw those keys too, the
+-- list would scroll along with the pointer. The click goes out as a real mouse_click in the event
+-- queue, so it takes the same path as the mouse and no app changes.
 local function pointerKey(name, code, isHeld)
     local p = wm.pointer
-    local step = isHeld and 3 or 1        -- tecla segurada anda mais rapido
+    local step = isHeld and 3 or 1        -- a held key moves faster
     if name == "key" then
         if code == keys.left then p.x = math.max(1, p.x - step)
         elseif code == keys.right then p.x = math.min(wm.W, p.x + step)
         elseif code == keys.up then p.y = math.max(1, p.y - step)
         elseif code == keys.down then p.y = math.min(wm.H, p.y + step)
         elseif code == keys.enter or code == keys.numPadEnter or code == keys.space then
-            -- isHeld tem que barrar: senao a repeticao do teclado dispara um clique por tique.
+            -- isHeld must block this: otherwise key repeat fires a click per tick.
             if not isHeld then
                 local button = (held[keys.leftShift] or held[keys.rightShift]) and 2 or 1
                 os.queueEvent("mouse_click", button, p.x, p.y)
@@ -315,7 +315,8 @@ local function pointerKey(name, code, isHeld)
         end
         return true
     elseif name == "key_up" and (code == keys.enter or code == keys.numPadEnter or code == keys.space) then
-        -- Sem o mouse_up o mouseOwner fica preso e todo evento seguinte vai para o alvo errado.
+        -- Without the mouse_up, mouseOwner gets stuck and every later event goes to the wrong
+        -- target.
         local button = (held[keys.leftShift] or held[keys.rightShift]) and 2 or 1
         os.queueEvent("mouse_up", button, p.x, p.y)
         return true
@@ -323,71 +324,67 @@ local function pointerKey(name, code, isHeld)
     return false
 end
 
--- ---------------------------------------------------------------- telas de parede
+-- ---------------------------------------------------------------- wall screens
+-- An app "on the wall" is an app whose TERMINAL is the monitor instead of its desktop window. It
+-- does not go through the compositor: a monitor has no z-order, taskbar or overlapping windows.
+-- CC's `monitor_touch` only gives a right click, with no drag and no release, so managing windows
+-- on a wall would be lame anyway.
 --
--- Um app "na parede" e' um app cujo TERMINAL e' o monitor, em vez da janela dele na area de
--- trabalho. Nao passa pelo compositor: o monitor nao tem z-order, nem barra de tarefas, nem
--- janela por cima. E nao precisa mesmo - o `monitor_touch` do CC so' da clique de botao
--- direito, sem arrastar e sem soltar, entao gerenciar janelas numa parede seria capengo.
---
--- Isso funciona porque duas pecas ja existiam: `p.term` pode ser qualquer terminal (o daemon
--- do relay ja usa isso para um shell sem janela), e o `Form:draw` refaz o layout sozinho
--- quando o terminal muda de tamanho. Mandar um app para a parede e' trocar o terminal dele.
+-- It works because `p.term` can be any terminal, and `Form:draw` redoes the layout by itself when
+-- the terminal changes size. Sending an app to the wall means swapping its terminal.
 
--- Rotulo curto do monitor, para caber no botao da barra de tarefas: "monitor_3" vira "3",
--- e um monitor grudado no lado vira "top".
+-- Short monitor label, to fit the taskbar button: "monitor_3" becomes "3", and a monitor attached
+-- to a side becomes "top".
 local function monLabel(name)
     return name:match("_(%d+)$") or name:sub(1, 3)
 end
 
 function proc.monitors() return require("lib.hal").monitors() end
 
--- Devolve o processo que esta usando este monitor, se houver.
+-- Returns the process using this monitor, if any.
 function proc.onMonitor(name)
     for _, p in ipairs(procs) do
         if p.monitor and p.monitor.name == name then return p end
     end
 end
 
--- Manda o app para o monitor. Devolve true, ou false + motivo.
+-- Sends the app to the monitor. Returns true, or false + reason.
 function proc.toMonitor(p, name)
-    if not p or p.dead or p.bottom or p.hidden then return false, "esse programa nao vai" end
-    local alvo
-    for _, m in ipairs(proc.monitors()) do if m.name == name then alvo = m end end
-    if not alvo then return false, "monitor nao encontrado" end
+    if not p or p.dead or p.bottom or p.hidden then return false, "this program cannot go" end
+    local target
+    for _, m in ipairs(proc.monitors()) do if m.name == name then target = m end end
+    if not target then return false, "monitor not found" end
 
-    local ocupado = proc.onMonitor(name)
-    if ocupado and ocupado ~= p then proc.toScreen(ocupado) end
+    local busy = proc.onMonitor(name)
+    if busy and busy ~= p then proc.toScreen(busy) end
     if p.monitor then proc.toScreen(p) end
 
-    -- Tudo em pcall: no jogo alguem quebra o bloco com o computador ligado.
+    -- Everything in pcall: in the game someone breaks the block with the computer on.
     local ok = pcall(function()
-        -- O monitor tem paleta PROPRIA: sem isto o app sai com as cores erradas na parede.
-        -- O apps/mirror.lua ja tinha descoberto isso; o reactor.lua nunca aplicou.
+        -- A monitor has its OWN palette: without this the app shows the wrong colours on the wall.
         local palette = require("kernel.palette")
-        palette.apply(alvo.p)
-        alvo.scale = require("lib.hal").fitMonitor(alvo.p, 26, 8, 56)
-        -- A escala muda o tamanho em caracteres, entao o que hal.monitors() mediu ja e'
-        -- velho. Sem reler aqui, o menu mostraria o tamanho de antes de encaixar.
-        alvo.w, alvo.h = alvo.p.getSize()
-        alvo.p.setBackgroundColor(theme.appBg)
-        alvo.p.setTextColor(theme.appFg)
-        alvo.p.clear()
-        alvo.p.setCursorPos(1, 1)
+        palette.apply(target.p)
+        target.scale = require("lib.hal").fitMonitor(target.p, 26, 8, 56)
+        -- The scale changes the size in characters, so what hal.monitors() measured is already old.
+        target.w, target.h = target.p.getSize()
+        target.p.setBackgroundColor(theme.appBg)
+        target.p.setTextColor(theme.appFg)
+        target.p.clear()
+        target.p.setCursorPos(1, 1)
     end)
-    if not ok then return false, "o monitor nao respondeu" end
+    if not ok then return false, "the monitor did not answer" end
 
-    alvo.label = monLabel(name)
-    p.monitor = alvo
-    p.term = alvo.p
-    -- term_resize para o app refazer o layout no tamanho da parede. Sem isto ele so' se
-    -- ajustaria no proximo desenho, e um app parado esperando evento nunca desenharia.
+    target.label = monLabel(name)
+    p.monitor = target
+    p.term = target.p
+    -- term_resize so the app redoes its layout at the wall's size. An app waiting for an event
+    -- would otherwise never draw.
     proc.resume(p, "term_resize")
     dirty = true
     return true
 end
 
--- Traz o app de volta para a area de trabalho.
+-- Brings the app back to the desktop.
 function proc.toScreen(p)
     if not p or not p.monitor then return false end
     local mon = p.monitor
@@ -395,8 +392,8 @@ function proc.toScreen(p)
     p.term = p.win or wm.nullTerm
     pcall(function()
         local palette = require("kernel.palette")
-        -- restore usa nativePaletteColour, que e' da 1.81 e nao existe no emulador: quando
-        -- ele nao da conta, devolve slot a slot pelas cores de fabrica.
+        -- restore uses nativePaletteColour, from 1.81 and missing in the emulator: when it cannot
+        -- do it, give the stock colours back slot by slot.
         if not palette.restore(mon.p) then
             palette.restoreSlots(mon.p, palette.ccDefaults)
         end
@@ -410,46 +407,44 @@ function proc.toScreen(p)
     return true
 end
 
--- Menu da janela: clique direito no botao da barra de tarefas.
+-- Window menu: right-click on the taskbar button.
 --
--- A barra de titulo nao serve de gatilho porque o botao direito nela ja redimensiona, e o
--- Windows tambem poe o menu da janela no botao da barra.
+-- The title bar cannot be the trigger because the right button there already resizes.
 --
--- O menu e' modal (ui.dialog roda o proprio laco de eventos), entao tem que viver dentro de
--- um processo. E ele nao chama proc.toMonitor direto: manda um evento e o laco principal
--- resolve. Chamar o scheduler de dentro de uma corrotina que o scheduler esta rodando e'
--- reentrancia, e nao vale o susto por tres linhas economizadas.
+-- The menu is modal (ui.dialog runs its own event loop), so it must live inside a process. It does
+-- not call proc.toMonitor directly: it sends an event and the main loop handles it. Calling the
+-- scheduler from inside a coroutine it is running would be reentrancy.
 function proc.windowMenu(p, x)
     if not p or p.dead then return end
-    local itens, acoes = {}, {}
+    local items, actions = {}, {}
     for _, m in ipairs(proc.monitors()) do
         if not (p.monitor and p.monitor.name == m.name) then
-            itens[#itens + 1] = { text = "Para " .. monLabel(m.name) .. " (" .. m.w .. "x" .. m.h .. ")" }
-            acoes[#acoes + 1] = { "monitor", m.name }
+            items[#items + 1] = { text = "To " .. monLabel(m.name) .. " (" .. m.w .. "x" .. m.h .. ")" }
+            actions[#actions + 1] = { "monitor", m.name }
         end
     end
     if p.monitor then
-        itens[#itens + 1] = { text = "Trazer de volta" }
-        acoes[#acoes + 1] = { "tela" }
+        items[#items + 1] = { text = "Bring back" }
+        actions[#actions + 1] = { "screen" }
     end
-    if #itens == 0 then
-        itens[1] = { text = "Nenhum monitor", disabled = true }
-        acoes[1] = { "nada" }
+    if #items == 0 then
+        items[1] = { text = "No monitor", disabled = true }
+        actions[1] = { "nothing" }
     end
 
     local w = 12
-    for _, it in ipairs(itens) do w = math.max(w, #it.text + 2) end
+    for _, it in ipairs(items) do w = math.max(w, #it.text + 2) end
     w = math.min(w, wm.W)
-    local h = math.min(#itens, wm.H - 2)
+    local h = math.min(#items, wm.H - 2)
     local id = p.id
     proc.spawn {
-        title = "Janela", chrome = false, popup = true, holdOnError = false,
+        title = "Window", chrome = false, popup = true, holdOnError = false,
         x = math.max(1, math.min(x or 1, wm.W - w + 1)), y = math.max(1, wm.H - h),
         w = w, h = h, bg = theme.appBg, fg = theme.appFg,
         fn = function()
-            local idx = mosaic.ui.menu(itens, 1, 1, w)
-            local a = idx and acoes[idx]
-            if a and a[1] ~= "nada" then os.queueEvent("mosaic:window_menu", id, a[1], a[2]) end
+            local idx = mosaic.ui.menu(items, 1, 1, w)
+            local a = idx and actions[idx]
+            if a and a[1] ~= "nothing" then os.queueEvent("mosaic:window_menu", id, a[1], a[2]) end
         end,
     }
 end
@@ -459,7 +454,7 @@ function proc.togglePointer()
     p.on = not p.on
     if p.on then
         p.x, p.y = math.floor(wm.W / 2), math.floor(wm.H / 2)
-        wm.toast("Cursor por teclado: setas movem, Enter clica, Esc sai", 5)
+        wm.toast("Keyboard pointer: arrows move, Enter clicks, Esc leaves", 5)
     end
     dirty = true
 end
@@ -482,7 +477,8 @@ local function handleMouse(name, btn, x, y)
         return
     end
     local h = wm.hitTest(procs, x, y)
-    -- Clique numa janela sobe e foca; cliques na taskbar sao tratados abaixo (alternam minimizar).
+    -- A click on a window raises and focuses it; taskbar clicks are handled below (they toggle
+    -- minimise).
     if h.p and name == "mouse_click" and h.kind ~= "taskbar" then proc.raise(h.p) proc.setFocus(h.p) end
     if h.kind == "client" then
         if name == "mouse_click" then mouseOwner = h.p end
@@ -513,7 +509,7 @@ local function handleMouse(name, btn, x, y)
         elseif h.kind == "start" then
             proc.toggleStartMenu()
         elseif h.kind == "more" then
-            proc.launch("/os/apps/taskman.lua", {}, { title = "Tarefas" })
+            proc.launch("/os/apps/taskman.lua", {}, { title = "Tasks" })
         elseif h.kind == "taskbar" and h.p then
             if btn == 2 then
                 proc.windowMenu(h.p, h.p and x or 1)
@@ -537,12 +533,12 @@ function proc.toggleStartMenu()
     local h = math.max(4, wm.H - 2)
     local w = math.min(wm.W, 24)
     proc.startMenu = proc.launch("/os/apps/launcher.lua", {}, {
-        title = "Iniciar", chrome = false, popup = true, x = 1, y = wm.H - h, w = w, h = h,
+        title = "Start", chrome = false, popup = true, x = 1, y = wm.H - h, w = w, h = h,
         holdOnError = false, bg = theme.appBg, fg = theme.appFg,
     })
 end
 
--- Um passo do kernel: renderiza se preciso, espera um evento e roteia.
+-- One kernel step: renders if needed, waits for an event and routes it.
 function proc.step()
     if dirty or wm.hasToasts() then wm.render(procs, proc.focus) dirty = false end
     local ev = pack(os.pullEventRaw())
@@ -563,13 +559,13 @@ function proc.step()
         end
         broadcast(ev)
     elseif name == "key" or name == "key_up" then
-        -- Evento de tecla sem codigo existe (o CraftOS-PC manda um ao ganhar foco) e nao pode
-        -- derrubar o kernel inteiro.
+        -- A key event without a code exists (CraftOS-PC sends one when it gains focus) and must not
+        -- bring the kernel down.
         if ev[2] ~= nil then held[ev[2]] = (name == "key") or nil end
         local alt = held[keys.leftAlt] or held[keys.rightAlt]
         local ctrl = held[keys.leftCtrl] or held[keys.rightCtrl]
-        -- Atalhos do sistema. Ctrl+T, Ctrl+R e Ctrl+S ficam de fora de proposito: o proprio CC
-        -- os intercepta quando segurados, e reinicia ou desliga o computador.
+        -- System shortcuts. Ctrl+T, Ctrl+R and Ctrl+S are left out on purpose: CC itself intercepts
+        -- them when held, and restarts or shuts down the computer.
         if name == "key" and alt and ev[2] == keys.m then
             proc.togglePointer()
         elseif wm.pointer.on and pointerKey(name, ev[2], ev[3]) then
@@ -589,40 +585,39 @@ function proc.step()
         handleMouse(name, ev[2], ev[3], ev[4])
         dirty = true
     elseif name == "mosaic:window_menu" then
-        local alvo = byId[ev[2]]
-        if alvo then
+        local target = byId[ev[2]]
+        if target then
             if ev[3] == "monitor" then
-                local ok, err = proc.toMonitor(alvo, ev[4])
-                if not ok then wm.toast(err or "nao deu", 4) end
-            elseif ev[3] == "tela" then
-                proc.toScreen(alvo)
+                local ok, err = proc.toMonitor(target, ev[4])
+                if not ok then wm.toast(err or "it did not work", 4) end
+            elseif ev[3] == "screen" then
+                proc.toScreen(target)
             end
         end
     elseif name == "monitor_touch" then
-        -- Toque na parede vira clique no app daquele monitor. Coordenada sai igual: o app
-        -- ocupa a tela inteira, entao nao ha janela para descontar.
+        -- A touch on the wall becomes a click in that monitor's app. The coordinate is the same:
+        -- the app takes the whole screen.
         --
-        -- O foco do TECLADO nao muda de proposito. Quem toca a parede pode estar digitando
-        -- noutra janela no computador, e roubar o foco mandaria as letras para o lugar
-        -- errado. Alem disso o monitor so' manda clique: nao existe arrastar nem soltar.
-        local alvo = proc.onMonitor(ev[2])
-        if alvo then proc.resume(alvo, "mouse_click", 1, ev[3], ev[4]) end
+        -- The KEYBOARD focus does not change, on purpose. Whoever touches the wall may be typing in
+        -- another window on the computer.
+        local target = proc.onMonitor(ev[2])
+        if target then proc.resume(target, "mouse_click", 1, ev[3], ev[4]) end
     elseif name == "monitor_resize" then
-        local alvo = proc.onMonitor(ev[2])
-        if alvo and alvo.monitor then
-            local ok, w, h = pcall(function() return alvo.monitor.p.getSize() end)
-            if ok then alvo.monitor.w, alvo.monitor.h = w, h end
-            proc.resume(alvo, "term_resize")
+        local target = proc.onMonitor(ev[2])
+        if target and target.monitor then
+            local ok, w, h = pcall(function() return target.monitor.p.getSize() end)
+            if ok then target.monitor.w, target.monitor.h = w, h end
+            proc.resume(target, "term_resize")
         end
     elseif name == "peripheral_detach" then
-        -- Alguem quebrou o bloco com o computador ligado. O app volta para a area de
-        -- trabalho em vez de escrever num monitor que nao existe mais.
-        local alvo = proc.onMonitor(ev[2])
-        if alvo then
-            alvo.monitor = nil          -- some antes do toScreen: o monitor nao responde mais
-            alvo.term = alvo.win or wm.nullTerm
-            if not alvo.dead then proc.resume(alvo, "term_resize") end
-            wm.toast("O monitor sumiu: " .. tostring(alvo.title) .. " voltou para a tela", 5)
+        -- Someone broke the block with the computer on. The app goes back to the desktop instead of
+        -- writing to a monitor that no longer exists.
+        local target = proc.onMonitor(ev[2])
+        if target then
+            target.monitor = nil          -- cleared before toScreen: the monitor no longer answers
+            target.term = target.win or wm.nullTerm
+            if not target.dead then proc.resume(target, "term_resize") end
+            wm.toast("The monitor is gone: " .. tostring(target.title) .. " is back on the screen", 5)
             dirty = true
         end
         broadcast(ev)
@@ -640,7 +635,7 @@ function proc.init()
     clockTimer = os.startTimer(1)
 end
 
--- ---------------------------------------------------------------- API global `mosaic`
+-- ---------------------------------------------------------------- global `mosaic` API
 local api = {}
 proc.api = api
 api.version = require("version")
@@ -683,12 +678,10 @@ function api.setTitle(id, t)
     if p then p.title = tostring(t) p.titleLocked = true dirty = true end
 end
 function api.holdOnError() return proc.current and proc.current.holdOnError or false end
--- Em qual monitor este app esta, ou nil se esta na tela do computador.
+-- Which monitor this app is on, or nil if it is on the computer screen.
 --
--- Um app PRECISA saber que foi para uma parede: la' nao ha teclado, e `monitor_touch` e' so'
--- clique de botao direito - nao existe arrastar nem tecla. Interface que depende de seta ou
--- de atalho fica morta ali, e sem esta porta cada app teria de adivinhar comparando o
--- proprio tamanho com o da tela, que erra sempre que os dois calham de bater.
+-- An app MUST know it went to a wall: there is no keyboard there, and `monitor_touch` is only a
+-- right click. An interface that depends on arrows or shortcuts is dead there.
 function api.onMonitor(id)
     local p = byId[id or (proc.current and proc.current.id)]
     return p and p.monitor and p.monitor.name or nil
@@ -696,9 +689,8 @@ end
 function api.notify(text, secs) wm.toast(text, secs) dirty = true end
 function api.screenshot() return wm.screenshot() end
 function api.screenshotText() return wm.screenshotText() end
--- Tamanho da TELA, nao da janela. term.getSize() dentro de um app devolve a janela dele,
--- entao quem precisa se situar na tela inteira (a taskbar esta na ultima linha, por exemplo)
--- nao tinha como saber.
+-- Size of the SCREEN, not of the window. term.getSize() inside an app returns its window, so
+-- whoever needs the whole screen (the taskbar is on the last row, for example) had no way to know.
 function api.screenSize() return wm.W, wm.H end
 function api.redraw() dirty = true end
 function api.daemon(name, path, ...) return proc.daemon(name, path, pack(...)).id end
@@ -707,13 +699,13 @@ function api.shutdown() os.shutdown() end
 function api.reboot() os.reboot() end
 function api.startMenu() proc.toggleStartMenu() end
 function api.log(msg) log(msg) end
-function api.require(name) return require(name) end   -- modulos kernel/lib com cache unico
+function api.require(name) return require(name) end   -- kernel/lib modules with a single cache
 function api.lib(name) return require("lib." .. name) end
 function api.emit(name, ...) os.queueEvent("mosaic:" .. name, ...) end
 function api.isTiny() return wm.tiny end
 function api.altHeld() return (held[keys.leftAlt] or held[keys.rightAlt]) and true or false end
--- O CC manda `key` com o codigo da tecla, sem dizer quais modificadores estao segurados:
--- quem quer Ctrl+C precisa perguntar. (Ctrl+T, Ctrl+R e Ctrl+S sao do proprio CC.)
+-- CC sends `key` with the key code without saying which modifiers are held: whoever wants Ctrl+C
+-- has to ask. (Ctrl+T, Ctrl+R and Ctrl+S belong to CC itself.)
 function api.ctrlHeld() return (held[keys.leftCtrl] or held[keys.rightCtrl]) and true or false end
 function api.pointer() return wm.pointer end
 function api.togglePointer() proc.togglePointer() end

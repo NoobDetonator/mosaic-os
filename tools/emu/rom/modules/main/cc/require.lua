@@ -1,4 +1,4 @@
--- Shim de cc.require para o emulador (mesma semantica basica do CC:T 1.88+).
+-- cc.require shim for the emulator (same basic semantics as CC:T 1.88+).
 local M = {}
 
 function M.make(env, dir)

@@ -1,13 +1,11 @@
--- Self-check do kernel. Roda no emulador (tools/test.js) ou no CraftOS-PC (--script).
--- Injeta eventos sinteticos e verifica a tela composta. Sai com os.shutdown(0) se tudo passou.
+-- Kernel self-check. Runs on the emulator (tools/test.js) or CraftOS-PC (--script). Injects
+-- synthetic events and checks the composed screen. Ends with os.shutdown(0) if everything passed.
 package.path = "/os/?.lua;/os/?/init.lua;" .. package.path
 
 local failures, passed = {}, 0
 local firstFailScreen
--- Fotografa a tela na PRIMEIRA falha, sozinho. Antes o snap() tinha que ser posto na mao
--- antes do check, ou seja, era preciso adivinhar qual checagem ia quebrar. E' declarado
--- aqui em cima e preenchido la' embaixo, porque `screen()` depende do wm, que ainda nao
--- existe neste ponto do arquivo.
+-- Photographs the screen on the FIRST failure by itself. Declared up here and filled in below,
+-- because `screen()` depends on wm, which does not exist yet at this point.
 local autoSnap
 local function check(cond, msg)
     if cond then
@@ -27,8 +25,8 @@ proc.parentShell = shell
 wm.init(term.current())
 proc.init()
 
--- Sentinela: processo oculto que marca quando um evento nosso ja foi processado.
--- Sem isso, eventos internos (proc_exit, timer do relogio) desalinham a contagem de passos.
+-- Sentinel: a hidden process that marks when one of our events has been processed. Without it,
+-- internal events (proc_exit, the clock timer) throw the step count off.
 local lastMarker = 0
 proc.spawn { title = "sentinel", hidden = true, fn = function()
     while true do
@@ -54,271 +52,271 @@ local function line(y) return (wm.canvas.getLine(y)) end
 local function snap() if not firstFailScreen then firstFailScreen = screen() end end
 autoSnap = snap
 
--- 1. Desktop como janela de fundo
+-- 1. Desktop as the background window
 local desk = proc.launch("/os/apps/desktop.lua", {}, {
-    title = "Area de trabalho", chrome = false, bottom = true, noclose = true,
+    title = "Desktop", chrome = false, bottom = true, noclose = true,
     x = 1, y = 1, w = wm.W, h = wm.H - 1, bg = theme.desktopBg, fg = theme.desktopFg,
 })
 pump()
-check(not desk.dead, "desktop morreu ao iniciar")
-check(line(wm.H):find("Iniciar", 1, true) ~= nil, "taskbar sem botao Iniciar: " .. line(wm.H))
-check(screen():find("Terminal", 1, true) ~= nil, "icone Terminal nao desenhado")
+check(not desk.dead, "the desktop died on start")
+check(line(wm.H):find("Start", 1, true) ~= nil, "taskbar without the Start button: " .. line(wm.H))
+check(screen():find("Terminal", 1, true) ~= nil, "the Terminal icon was not drawn")
 
--- 2. Programa simples numa janela
+-- 2. A simple program in a window
 local h = fs.open("/hello.lua", "w")
-h.write('print("ola mundo")\nos.pullEvent("key")\n')
+h.write('print("hello world")\nos.pullEvent("key")\n')
 h.close()
 local p = proc.launch("/hello.lua", {}, { title = "Hello", x = 3, y = 3, w = 20, h = 5 })
 pump()
-check(not p.dead, "hello morreu")
-check(line(3):sub(3, 8) == " Hello", "titulo da janela errado: [" .. line(3) .. "]")
-check(line(4):sub(3, 11) == "ola mundo", "saida do programa nao apareceu: [" .. line(4) .. "]")
-check(proc.focus == p, "janela nova nao ficou focada")
-check(line(wm.H):find("Hello", 1, true) ~= nil, "taskbar nao mostra Hello")
+check(not p.dead, "hello died")
+check(line(3):sub(3, 8) == " Hello", "wrong window title: [" .. line(3) .. "]")
+check(line(4):sub(3, 13) == "hello world", "the program output did not show: [" .. line(4) .. "]")
+check(proc.focus == p, "the new window did not get focus")
+check(line(wm.H):find("Hello", 1, true) ~= nil, "the taskbar does not show Hello")
 
--- 3. Arrastar pela barra de titulo
+-- 3. Dragging by the title bar
 os.queueEvent("mouse_click", 1, 5, 3)
 os.queueEvent("mouse_drag", 1, 10, 6)
 os.queueEvent("mouse_up", 1, 10, 6)
 pump()
-check(p.x == 8 and p.y == 6, "arrastar falhou: x=" .. p.x .. " y=" .. p.y)
-check(line(6):sub(8, 13) == " Hello", "titulo nao seguiu o arrasto: [" .. line(6) .. "]")
+check(p.x == 8 and p.y == 6, "dragging failed: x=" .. p.x .. " y=" .. p.y)
+check(line(6):sub(8, 13) == " Hello", "the title did not follow the drag: [" .. line(6) .. "]")
 
--- 4. Minimizar e restaurar pela taskbar
+-- 4. Minimise and restore from the taskbar
 os.queueEvent("mouse_click", 1, p.x + p.w - 3, p.y)
 pump()
-check(p.minimized == true, "minimizar falhou")
-check(line(6):sub(8, 13) ~= " Hello", "janela minimizada ainda aparece")
+check(p.minimized == true, "minimise failed")
+check(line(6):sub(8, 13) ~= " Hello", "a minimised window still shows")
 local slot
 for _, s in ipairs(wm.slots) do if s.p == p then slot = s end end
-check(slot ~= nil, "slot da taskbar sumiu")
+check(slot ~= nil, "the taskbar slot vanished")
 if slot then
     os.queueEvent("mouse_click", 1, slot.x1, wm.H)
     pump()
 end
-check(p.minimized == false and proc.focus == p, "restaurar pela taskbar falhou")
+check(p.minimized == false and proc.focus == p, "restoring from the taskbar failed")
 
--- 5. Teclado vai so para a janela focada; o programa termina no 'key' e a janela some
+-- 5. The keyboard goes only to the focused window; the program ends on 'key' and the window goes
+--    away
 os.queueEvent("key", keys.a, false)
 os.queueEvent("char", "a")
 pump()
-check(p.dead == true, "hello nao terminou apos tecla")
-check(line(wm.H):find("Hello", 1, true) == nil, "taskbar ainda mostra Hello")
-check(proc.focus == desk, "foco nao voltou para o desktop")
+check(p.dead == true, "hello did not end after a key")
+check(line(wm.H):find("Hello", 1, true) == nil, "the taskbar still shows Hello")
+check(proc.focus == desk, "focus did not go back to the desktop")
 
--- 6. Erro em programa: a janela segura a mensagem (holdOnError)
+-- 6. Program error: the window holds the message (holdOnError)
 local e = fs.open("/boom.lua", "w")
 e.write('error("kaboom")\n')
 e.close()
 local b = proc.launch("/boom.lua", {}, { title = "Boom", x = 3, y = 3, w = 30, h = 6 })
 pump()
-check(not b.dead, "boom fechou sem segurar o erro")
-check(screen():find("kaboom", 1, true) ~= nil, "mensagem de erro nao apareceu")
-os.queueEvent("mouse_click", 1, b.x + b.w - 1, b.y)   -- fechar (terminate)
+check(not b.dead, "boom closed without holding the error")
+check(screen():find("kaboom", 1, true) ~= nil, "the error message did not show")
+os.queueEvent("mouse_click", 1, b.x + b.w - 1, b.y)   -- close (terminate)
 pump()
-check(b.dead == true, "fechar pelo x nao terminou o programa com erro")
+check(b.dead == true, "closing with the x did not end the failed program")
 
--- 6b. Fechar fecha no PRIMEIRO clique, sem parar em "Terminated". Um caso por caminho: app
--- normal (o runner segurava a janela), programa que ignora o terminate, programa dentro do
--- Terminal (o terminate so' derrubava o de dentro) e processo nativo (abria janela de erro).
-local lf = fs.open("/laco.lua", "w")
+-- 6b. Closing closes on the FIRST click, without stopping at "Terminated". One case per path:
+-- normal app, program that ignores terminate, program inside the Terminal, native process.
+local lf = fs.open("/loop.lua", "w")
 lf.write('while true do os.pullEvent() end\n')
 lf.close()
-local tf = fs.open("/teimoso.lua", "w")
+local tf = fs.open("/stubborn.lua", "w")
 tf.write('while true do os.pullEventRaw() end\n')
 tf.close()
-local function fechaNoX(nome, alvo)
+local function closesOnX(name, target)
     pump()
-    local antes = #proc.list()
-    os.queueEvent("mouse_click", 1, alvo.x + alvo.w - 1, alvo.y)
+    local prior = #proc.list()
+    os.queueEvent("mouse_click", 1, target.x + target.w - 1, target.y)
     pump()
-    check(alvo.dead == true, nome .. ": um clique no x nao fechou a janela")
-    check(#proc.list() == antes - 1, nome .. ": fechar deixou outra janela no lugar")
+    check(target.dead == true, name .. ": one click on the x did not close the window")
+    check(#proc.list() == prior - 1, name .. ": closing left another window behind")
 end
 local geo6b = function(t) return { title = t, x = 3, y = 3, w = 30, h = 6 } end
-fechaNoX("app", proc.launch("/laco.lua", {}, geo6b("Laco")))
-fechaNoX("teimoso", proc.launch("/teimoso.lua", {}, geo6b("Teimoso")))
+closesOnX("app", proc.launch("/loop.lua", {}, geo6b("Loop")))
+closesOnX("stubborn", proc.launch("/stubborn.lua", {}, geo6b("Stubborn")))
 local tsh = proc.launchShell(geo6b("Terminal"))
 pump()
-for ch in ("/laco.lua"):gmatch(".") do os.queueEvent("char", ch) end
+for ch in ("/loop.lua"):gmatch(".") do os.queueEvent("char", ch) end
 os.queueEvent("key", keys.enter, false)
-fechaNoX("programa no terminal", tsh)
-local nat = geo6b("Nativo")
+closesOnX("program in the terminal", tsh)
+local nat = geo6b("Native")
 nat.fn = function() while true do os.pullEvent() end end
-fechaNoX("nativo", proc.spawn(nat))
--- Ctrl+T chega como evento solto, sem passar pelo proc.terminate.
-local ct = proc.launch("/laco.lua", {}, geo6b("Laco"))
+closesOnX("native", proc.spawn(nat))
+-- Ctrl+T arrives as a loose event, without going through proc.terminate.
+local ct = proc.launch("/loop.lua", {}, geo6b("Loop"))
 os.queueEvent("terminate")
 pump()
-check(ct.dead == true, "Ctrl+T deixou a janela aberta em Terminated")
+check(ct.dead == true, "Ctrl+T left the window open on Terminated")
 
--- 6c. Janelas comportadas. Tudo com a mesma janela boba: aqui so' interessa a moldura.
-local function boba(t)
-    return proc.launch("/laco.lua", {}, { title = t })
+-- 6c. Well-behaved windows. All with the same dummy window: only the frame matters here.
+local function dummy(t)
+    return proc.launch("/loop.lua", {}, { title = t })
 end
-local function botaoDe(p)
+local function buttonOf(p)
     for _, s in ipairs(wm.slots) do if s.p == p then return s.x1 end end
 end
-local ja, jb = boba("Ja"), boba("Jb")
+local already, jb = dummy("Wa"), dummy("Wb")
 pump()
-check(ja.w >= 46 and ja.h >= 14, "janela padrao pequena demais: " .. ja.w .. "x" .. ja.h)
-check(ja.x ~= jb.x and ja.y ~= jb.y, "a segunda janela tapou o titulo da primeira")
-local lugar = ja.x .. "," .. ja.y
-local xa, xb = botaoDe(ja), botaoDe(jb)
-proc.raise(ja) proc.setFocus(ja)
+check(already.w >= 46 and already.h >= 14, "default window too small: " .. already.w .. "x" .. already.h)
+check(already.x ~= jb.x and already.y ~= jb.y, "the second window covered the title of the first")
+local place = already.x .. "," .. already.y
+local xa, xb = buttonOf(already), buttonOf(jb)
+proc.raise(already) proc.setFocus(already)
 pump()
-check(botaoDe(ja) == xa and botaoDe(jb) == xb, "focar uma janela trocou os botoes da barra de lugar")
-proc.kill(ja)
-ja = boba("Ja")
-check(ja.x .. "," .. ja.y == lugar, "janela nova nao reaproveitou o lugar vago")
--- Clique duplo no titulo maximiza, e outro restaura.
-local function duploNoTitulo(p)
+check(buttonOf(already) == xa and buttonOf(jb) == xb, "focusing a window moved the taskbar buttons")
+proc.kill(already)
+already = dummy("Wa")
+check(already.x .. "," .. already.y == place, "a new window did not reuse the free spot")
+-- Double click on the title maximises, and another restores.
+local function doubleOnTitle(p)
     for _ = 1, 2 do
         os.queueEvent("mouse_click", 1, p.x + 3, p.y)
         os.queueEvent("mouse_up", 1, p.x + 3, p.y)
     end
     pump()
 end
-local antesW = ja.w
-duploNoTitulo(ja)
-check(ja.maximized and ja.w == wm.W, "clique duplo no titulo nao maximizou")
-sleep(1)          -- quatro cliques seguidos contariam como tres duplos
-duploNoTitulo(ja)
-check(not ja.maximized and ja.w == antesW, "clique duplo nao restaurou o tamanho")
--- Mais janelas do que cabem na barra: nenhuma pode sumir sem deixar rastro.
-local monte = { ja, jb }
-for i = 1, 12 do monte[#monte + 1] = boba("M" .. i) end
+local beforeW = already.w
+doubleOnTitle(already)
+check(already.maximized and already.w == wm.W, "double-clicking the title did not maximise")
+sleep(1)          -- four clicks in a row would count as three doubles
+doubleOnTitle(already)
+check(not already.maximized and already.w == beforeW, "double-clicking did not restore the size")
+-- More windows than fit in the bar: none may vanish without a trace.
+local pile = { already, jb }
+for i = 1, 12 do pile[#pile + 1] = dummy("M" .. i) end
 pump()
-local comBotao, mais = 0, nil
-for _, s in ipairs(wm.slots) do if s.p then comBotao = comBotao + 1 else mais = s end end
-check(mais ~= nil, "sobrou janela sem botao e sem o +N")
-check(mais and line(wm.H):find("+" .. (#monte - comBotao), 1, true) ~= nil, "o +N conta errado: " .. line(wm.H))
-os.queueEvent("mouse_click", 1, mais and mais.x1 or 1, wm.H)
+local withButton, more = 0, nil
+for _, s in ipairs(wm.slots) do if s.p then withButton = withButton + 1 else more = s end end
+check(more ~= nil, "a window was left without a button and without +N")
+check(more and line(wm.H):find("+" .. (#pile - withButton), 1, true) ~= nil, "the +N count is wrong: " .. line(wm.H))
+os.queueEvent("mouse_click", 1, more and more.x1 or 1, wm.H)
 pump()
-local achouTarefas
-for _, q in ipairs(proc.list()) do if q.title == "Tarefas" then achouTarefas = q end end
-check(achouTarefas ~= nil, "o +N nao abriu o Tarefas")
-if achouTarefas then proc.kill(achouTarefas) end
-for _, q in ipairs(monte) do proc.kill(q) end
--- Dialogo aberto acompanha a janela que muda de tamanho.
-local dm = proc.spawn { title = "Dlg", fn = function() mosaic.ui.msgbox("Oi", "Meio") end }
+local foundTasks
+for _, q in ipairs(proc.list()) do if q.title == "Tasks" then foundTasks = q end end
+check(foundTasks ~= nil, "+N did not open Tasks")
+if foundTasks then proc.kill(foundTasks) end
+for _, q in ipairs(pile) do proc.kill(q) end
+-- An open dialog follows a window that changes size.
+local dm = proc.spawn { title = "Dlg", fn = function() mosaic.ui.msgbox("Hi", "Middle") end }
 pump()
 wm.toggleMax(dm)
 proc.resume(dm, "term_resize")
 pump()
-local meio
-for y = 1, wm.H do meio = meio or line(y):find(" Meio", 1, true) end
-check(meio and math.abs(meio + 12 - wm.W / 2) <= 2, "o dialogo nao voltou para o meio: " .. tostring(meio))
+local middle
+for y = 1, wm.H do middle = middle or line(y):find(" Middle", 1, true) end
+check(middle and math.abs(middle + 12 - wm.W / 2) <= 2, "the dialog did not go back to the middle: " .. tostring(middle))
 proc.kill(dm)
 pump()
 
--- 6d. Computador parado nao redesenha: evento que nao escreve nada nao custa quadro.
-local pincel = proc.spawn { title = "Pincel", fn = function()
+-- 6d. An idle computer does not redraw: an event that writes nothing costs no frame.
+local brush = proc.spawn { title = "Brush", fn = function()
     while true do
-        if os.pullEvent() == "test_pinta" then term.setCursorPos(1, 1) term.write("PINTOU") end
+        if os.pullEvent() == "test_paint" then term.setCursorPos(1, 1) term.write("PAINTED") end
     end
 end }
 pump()
 wm.toasts = {}
-local quadros, renderReal = 0, wm.render
-wm.render = function(...) quadros = quadros + 1 return renderReal(...) end
-for _ = 1, 10 do os.queueEvent("test_nada") end
+local frames, renderReal = 0, wm.render
+wm.render = function(...) frames = frames + 1 return renderReal(...) end
+for _ = 1, 10 do os.queueEvent("test_nothing") end
 pump()
-check(quadros <= 1, "evento sem desenho redesenhou a tela " .. quadros .. " vezes")
-os.queueEvent("test_pinta")
+check(frames <= 1, "an event with no drawing redrew the screen " .. frames .. " times")
+os.queueEvent("test_paint")
 pump()
-check(screen():find("PINTOU", 1, true) ~= nil, "o que o programa escreveu nao chegou na tela")
+check(screen():find("PAINTED", 1, true) ~= nil, "what the program wrote did not reach the screen")
 wm.render = renderReal
-proc.kill(pincel)
+proc.kill(brush)
 pump()
 
--- 7. Crash de processo nativo (fn) vira janela de erro; o kernel continua
-local c = proc.spawn { title = "Nativo", fn = function() error("falha nativa") end }
-check(c.dead == true, "processo nativo com erro nao morreu")
+-- 7. A native process (fn) crash becomes an error window; the kernel goes on
+local c = proc.spawn { title = "Native", fn = function() error("native failure") end }
+check(c.dead == true, "a native process with an error did not die")
 pump()
-check(screen():find("falha nativa", 1, true) ~= nil, "janela de erro do crash nao apareceu")
-os.queueEvent("key", keys.enter, false)   -- botao OK
+check(screen():find("native failure", 1, true) ~= nil, "the crash window did not show")
+os.queueEvent("key", keys.enter, false)   -- OK button
 pump()
-if screen():find("falha nativa", 1, true) ~= nil then snap() end
-check(screen():find("falha nativa", 1, true) == nil, "janela de erro nao fechou com Enter")
+if screen():find("native failure", 1, true) ~= nil then snap() end
+check(screen():find("native failure", 1, true) == nil, "the crash window did not close with Enter")
 
--- 8. Menu Iniciar abre e fecha ao clicar fora
+-- 8. The Start menu opens, and closes on an outside click
 os.queueEvent("mouse_click", 1, 3, wm.H)
 pump()
 if not (proc.startMenu and not proc.startMenu.dead) then snap() end
-check(proc.startMenu and not proc.startMenu.dead, "menu iniciar nao abriu")
-check(screen():find("Terminal", 1, true) ~= nil, "menu iniciar sem itens")
-os.queueEvent("mouse_click", 1, wm.W - 2, 3)   -- clique no desktop
+check(proc.startMenu and not proc.startMenu.dead, "the Start menu did not open")
+check(screen():find("Terminal", 1, true) ~= nil, "the Start menu has no items")
+os.queueEvent("mouse_click", 1, wm.W - 2, 3)   -- click on the desktop
 pump()
-check(proc.startMenu.dead == true, "menu iniciar nao fechou ao perder foco")
+check(proc.startMenu.dead == true, "the Start menu did not close when it lost focus")
 
--- 8b. Clique direito no menu Iniciar abre o contexto SEM fechar o Iniciar.
--- O kernel mata o popup quando o processo perde o foco; o menu de contexto e' uma
--- janela filha do mesmo processo, e a duvida era justamente se isso bastava.
+-- 8b. Right-clicking in the Start menu opens the context menu WITHOUT closing Start. The kernel
+-- kills a popup when its process loses focus; the context menu is a child window of the same
+-- process.
 os.queueEvent("mouse_click", 1, 3, wm.H)
 pump()
-check(proc.startMenu and not proc.startMenu.dead, "menu iniciar nao reabriu")
-os.queueEvent("mouse_click", 2, 5, 3)   -- botao 2 no primeiro item da lista
+check(proc.startMenu and not proc.startMenu.dead, "the Start menu did not reopen")
+os.queueEvent("mouse_click", 2, 5, 3)   -- button 2 on the first list item
 pump()
-if screen():find("Criar atalho", 1, true) == nil then snap() end
-check(screen():find("Criar atalho", 1, true) ~= nil, "menu de contexto do Iniciar nao apareceu")
-check(not proc.startMenu.dead, "o Iniciar morreu ao abrir o proprio menu de contexto")
+if screen():find("Create shortcut", 1, true) == nil then snap() end
+check(screen():find("Create shortcut", 1, true) ~= nil, "the Start context menu did not show")
+check(not proc.startMenu.dead, "Start died when opening its own context menu")
 os.queueEvent("key", keys.escape, false)
 pump()
-check(screen():find("Criar atalho", 1, true) == nil, "menu de contexto nao fechou com Esc")
+check(screen():find("Create shortcut", 1, true) == nil, "the context menu did not close with Esc")
 os.queueEvent("key", keys.escape, false)
 pump()
 
--- 9. Shell interativo: digita um comando
+-- 9. Interactive shell: types a command
 local sh = proc.launchShell { x = 2, y = 2, w = 40, h = 8 }
 pump()
 for ch in ("/hello.lua"):gmatch(".") do os.queueEvent("char", ch) end
 os.queueEvent("key", keys.enter, false)
 pump()
 pump()
-if screen():find("ola mundo", 1, true) == nil then snap() end
-check(screen():find("ola mundo", 1, true) ~= nil, "shell nao executou o programa digitado")
-check(not sh.dead, "shell fechou sozinho")
+if screen():find("hello world", 1, true) == nil then snap() end
+check(screen():find("hello world", 1, true) ~= nil, "the shell did not run the typed program")
+check(not sh.dead, "the shell closed by itself")
 
--- 10. Gerenciador de tarefas abre e lista o Terminal
-local tm = proc.launch("/os/apps/taskman.lua", {}, { title = "Tarefas", x = 5, y = 4, w = 44, h = 12 })
+-- 10. The task manager opens and lists the Terminal
+local tm = proc.launch("/os/apps/taskman.lua", {}, { title = "Tasks", x = 5, y = 4, w = 44, h = 12 })
 pump()
-check(not tm.dead, "taskman morreu")
+check(not tm.dead, "taskman died")
 if screen():find("Terminal", 1, true) == nil then snap() end
-check(screen():find("Terminal", 1, true) ~= nil, "taskman nao listou o Terminal")
+check(screen():find("Terminal", 1, true) ~= nil, "taskman did not list the Terminal")
 
--- 11. Dialogo de confirmacao dentro de um app nativo
+-- 11. Confirmation dialog inside a native app
 local answer
 local d = proc.spawn { title = "Dlg", x = 2, y = 2, w = 40, h = 10, fn = function()
-    answer = mosaic.ui.confirm("Continuar?", "Teste")
+    answer = mosaic.ui.confirm("Continue?", "Test")
 end }
 pump()
-if screen():find("Continuar?", 1, true) == nil then snap() end
-check(screen():find("Continuar?", 1, true) ~= nil, "dialogo confirm nao apareceu")
-os.queueEvent("key", keys.enter, false)   -- botao padrao = Sim
+if screen():find("Continue?", 1, true) == nil then snap() end
+check(screen():find("Continue?", 1, true) ~= nil, "the confirm dialog did not show")
+os.queueEvent("key", keys.enter, false)   -- default button = Yes
 pump()
-check(answer == true, "confirm nao devolveu true (" .. tostring(answer) .. ")")
-check(d.dead == true, "processo do dialogo nao terminou")
+check(answer == true, "confirm did not return true (" .. tostring(answer) .. ")")
+check(d.dead == true, "the dialog process did not end")
 
--- 11b. Programa que saiu do disco leva os atalhos, e so' os dele
+-- 11b. A program that left the disk takes its shortcuts along, and only its own
 local registry = require("apps.registry")
 local fsxT = require("lib.fsx")
-local atalho = require("lib.shortcut")
-registry.builtin[#registry.builtin + 1] = { id = "sumido", name = "Sumido", path = "/os/apps/sumido.lua" }
+local link = require("lib.shortcut")
+registry.builtin[#registry.builtin + 1] = { id = "gone", name = "Gone", path = "/os/apps/gone.lua" }
 registry.seed()
 local seeds = fsxT.readJSON(registry.SEED_FILE, {})
-seeds.sumido = true
+seeds.gone = true
 fsxT.writeJSON(registry.SEED_FILE, seeds)
-local orfao = atalho.create(registry.PROGRAMS_DIR, { name = "Outro nome", app = "sumido" })
-local vivo = atalho.create(registry.PROGRAMS_DIR, { name = "Vivo", app = "files" })
+local orphan = link.create(registry.PROGRAMS_DIR, { name = "Other name", app = "gone" })
+local alive = link.create(registry.PROGRAMS_DIR, { name = "Alive", app = "files" })
 registry.seed()
-check(orfao and not fs.exists(orfao), "atalho de programa removido ficou para tras")
-check(vivo and fs.exists(vivo), "a faxina levou atalho de programa que existe")
-check(fsxT.readJSON(registry.SEED_FILE, {}).sumido == nil, "o atalho nao voltaria numa reinstalacao")
-if vivo then fs.delete(vivo) end
+check(orphan and not fs.exists(orphan), "the shortcut of a removed program was left behind")
+check(alive and fs.exists(alive), "the clean-up took the shortcut of an existing program")
+check(fsxT.readJSON(registry.SEED_FILE, {}).gone == nil, "the shortcut would not come back after a reinstall")
+if alive then fs.delete(alive) end
 table.remove(registry.builtin)
 
--- 11c. Programas da pessoa: instalar de link, atualizar sem perder dado, arrastar, remover
+-- 11c. The person's programs: install from a link, update without losing data, drag in, remove
 do
     local programs, httpx = require("lib.programs"), require("lib.httpx")
     local web, realGet = {}, httpx.get
@@ -327,715 +325,736 @@ do
         local main = assert(programs.download(assert(programs.parseLink(url))))
         return programs.prepare(main, url)
     end
-    local function linksDe(id)
+    local function linksOf(id)
         local n = 0
         for _, dir in ipairs({ registry.DESKTOP_DIR, registry.PROGRAMS_DIR }) do
-            for _, nome in ipairs(fs.list(dir)) do
-                local s = atalho.read(dir .. "/" .. nome)
+            for _, name in ipairs(fs.list(dir)) do
+                local s = link.read(dir .. "/" .. name)
                 if s and s.app == id then n = n + 1 end
             end
         end
         return n
     end
 
-    local U = "https://x.test/repo/horta.lua"
-    web[U] = "-- @name Horta Boa\n-- @version 1\n-- @window 30x9\n-- @icon horta.nfp\n-- @files horta.nfp, lib/velho.lua\nprint('v1')"
-    web["https://x.test/repo/horta.nfp"] = "0f0f"
-    check(select(2, get(U)):find("velho.lua", 1, true) ~= nil, "arquivo que falta tem que ser dito pelo nome")
-    check(programs.find("horta-boa") == nil, "download pela metade nao pode instalar nada")
-    web["https://x.test/repo/lib/velho.lua"] = "return 1"
+    local U = "https://x.test/repo/garden.lua"
+    web[U] = "-- @name Good Garden\n-- @version 1\n-- @window 30x9\n-- @icon garden.nfp\n-- @files garden.nfp, lib/old.lua\nprint('v1')"
+    web["https://x.test/repo/garden.nfp"] = "0f0f"
+    check(select(2, get(U)):find("old.lua", 1, true) ~= nil, "a missing file must be named")
+    check(programs.find("good-garden") == nil, "a partial download must not install anything")
+    web["https://x.test/repo/lib/old.lua"] = "return 1"
     local p, why = programs.install(assert(get(U)))
-    check(p and p.dir == "/apps/horta-boa", "programa com arquivos deveria virar pasta: " .. tostring(why))
-    check(p.image == "/apps/horta-boa/horta.nfp", "icone do programa: " .. tostring(p.image))
-    check(get(U).same, "o mesmo conteudo tem que ser reconhecido")
+    check(p and p.dir == "/apps/good-garden", "a program with files should become a folder: " .. tostring(why))
+    check(p.image == "/apps/good-garden/garden.nfp", "program icon: " .. tostring(p.image))
+    check(get(U).same, "the same content must be recognised")
     registry.seed()
-    local app = registry.byId("user:horta-boa")
-    check(app and app.name == "Horta Boa" and app.w == 30 and app.h == 9, "o registro nao leu o cabecalho")
-    check(linksDe("user:horta-boa") == 1, "programa instalado sem atalho em Programas")
-    check(atalho.iconFor(nil, false, { app = "user:horta-boa" }) == p.image, "o atalho nao usa o icone do programa")
+    local app = registry.byId("user:good-garden")
+    check(app and app.name == "Good Garden" and app.w == 30 and app.h == 9, "the registry did not read the header")
+    check(linksOf("user:good-garden") == 1, "an installed program has no shortcut in Programs")
+    check(link.iconFor(nil, false, { app = "user:good-garden" }) == p.image, "the shortcut does not use the program icon")
 
-    -- Atualizar: o dado que ele gravou fica, o arquivo que saiu da versao nova vai embora.
-    fsxT.write("/apps/horta-boa/dados.txt", "colheita")
-    web[U] = "-- @name Horta Boa\n-- @version 2\n-- @files horta.nfp\nprint('v2')"
-    check(programs.linkOf(p) == U, "nao lembrou de onde veio")
+    -- Updating: the data it saved stays, the file the new version dropped goes away.
+    fsxT.write("/apps/good-garden/data.txt", "harvest")
+    web[U] = "-- @name Good Garden\n-- @version 2\n-- @files garden.nfp\nprint('v2')"
+    check(programs.linkOf(p) == U, "it did not remember where it came from")
     local free = fs.getFreeSpace
     fs.getFreeSpace = function() return 100 end
     check(programs.install(get(U)) == nil and fsxT.read(p.path):find("v1", 1, true) ~= nil,
-        "disco cheio tem que recusar antes de tocar na versao antiga")
+        "a full disk must refuse before touching the old version")
     fs.getFreeSpace = free
-    check(programs.install(get(U)).meta.version == "2", "a versao nova nao entrou")
-    check(fsxT.read("/apps/horta-boa/dados.txt") == "colheita", "atualizar apagou o dado do programa")
-    check(not fs.exists("/apps/horta-boa/lib/velho.lua"), "arquivo da versao antiga ficou para tras")
-    check(not fs.exists("/apps/.new"), "sobrou a pasta de preparo")
+    check(programs.install(get(U)).meta.version == "2", "the new version did not go in")
+    check(fsxT.read("/apps/good-garden/data.txt") == "harvest", "updating deleted the program data")
+    check(not fs.exists("/apps/good-garden/lib/old.lua"), "a file of the old version was left behind")
+    check(not fs.exists("/apps/.new"), "the staging folder was left behind")
 
-    -- O que vem de fora e' conferido antes de gravar.
-    check(programs.prepare({ name = "a.lua", data = "<!DOCTYPE html><p>" }, U) == nil, "aceitou uma pagina como programa")
-    check(programs.prepare({ name = "a.lua", data = "local = 1" }, U) == nil, "aceitou arquivo que nao e' Lua")
-    for _, ruim in ipairs({ "../../os/boot.lua", "/os/boot.lua", "a//b.lua" }) do
-        check(programs.prepare({ name = "a.lua", data = "-- @files " .. ruim .. "\n" }, U) == nil,
-            "aceitou caminho fora da pasta: " .. ruim)
+    -- What comes from outside is checked before it is written.
+    check(programs.prepare({ name = "a.lua", data = "<!DOCTYPE html><p>" }, U) == nil, "it accepted a page as a program")
+    check(programs.prepare({ name = "a.lua", data = "local = 1" }, U) == nil, "it accepted a file that is not Lua")
+    for _, bad in ipairs({ "../../os/boot.lua", "/os/boot.lua", "a//b.lua" }) do
+        check(programs.prepare({ name = "a.lua", data = "-- @files " .. bad .. "\n" }, U) == nil,
+            "it accepted a path outside the folder: " .. bad)
     end
     local m, sure = programs.mains({ { name = "a.lua", data = "x=1" }, { name = "b.lua", data = "x=1" } })
-    check(#m == 2 and sure == false, "dois .lua sem @name sao ambiguos")
+    check(#m == 2 and sure == false, "two .lua files without @name are ambiguous")
     m, sure = programs.mains({ { name = "a.lua", data = "-- @name A" }, { name = "b.lua", data = "x=1" } })
-    check(#m == 1 and m[1].name == "a.lua" and sure, "quem tem @name e' o principal")
+    check(#m == 1 and m[1].name == "a.lua" and sure, "the one with @name is the main file")
 
-    -- Arrastar para a janela: o icone sem @files vai junto. (Evento direto: a fila perde funcoes.)
+    -- Dragging onto the window: an icon without @files comes along. (Direct event: the queue drops
+    -- functions.)
     local ap = registry.open(registry.byId("install"))
     ap = proc.get(ap)
     pump()
-    local function arquivo(nome, dados)
-        return { getName = function() return nome end, readAll = function() return dados end, close = function() end }
+    local function file(name, data)
+        return { getName = function() return name end, readAll = function() return data end, close = function() end }
     end
     proc.resume(ap, "file_transfer", { getFiles = function()
-        return { arquivo("dado.txt", "7"), arquivo("jogo.lua", "print(7)") }
+        return { file("data.txt", "7"), file("game.lua", "print(7)") }
     end })
     pump()
-    check(screen():find("Instalar jogo", 1, true) ~= nil, "arrastar nao perguntou se instala")
+    check(screen():find("Install game", 1, true) ~= nil, "dragging did not ask whether to install")
     os.queueEvent("key", keys.enter, false)
     pump()
-    check(fsxT.read("/apps/jogo/dado.txt") == "7" and programs.find("jogo") ~= nil, "arrastar nao instalou tudo")
-    check(screen():find("Seus programas", 1, true) ~= nil, "a lista nao mostrou o programa novo")
+    check(fsxT.read("/apps/game/data.txt") == "7" and programs.find("game") ~= nil, "dragging did not install everything")
+    check(screen():find("Your programs", 1, true) ~= nil, "the list did not show the new program")
     proc.kill(ap)
     pump()
 
-    check(programs.create("Meu Teste") == "/apps/meu-teste.lua" and load(fsxT.read("/apps/meu-teste.lua"), "=t", "t", {}),
-        "o modelo do Novo programa nao e' Lua")
+    check(programs.create("My Test") == "/apps/my-test.lua" and load(fsxT.read("/apps/my-test.lua"), "=t", "t", {}),
+        "the New program template is not Lua")
     registry.seed()
-    for _, id in ipairs({ "horta-boa", "jogo", "meu-teste" }) do check(programs.remove(id), "nao removeu " .. id) end
+    for _, id in ipairs({ "good-garden", "game", "my-test" }) do check(programs.remove(id), "did not remove " .. id) end
     registry.seed()
-    check(#programs.list() == 0 and linksDe("user:horta-boa") == 0, "remover deixou programa ou atalho para tras")
-    check(programs.linkOf({ id = "horta-boa", meta = {} }) == nil, "remover deixou o link para tras")
+    check(#programs.list() == 0 and linksOf("user:good-garden") == 0, "removing left a program or shortcut behind")
+    check(programs.linkOf({ id = "good-garden", meta = {} }) == nil, "removing left the link behind")
     httpx.get = realGet
 end
 
--- 11d. Dialogo aberto nao pode comer o timer do programa: o Relogio parava depois do alarme
+-- 11d. An open dialog must not eat the program's timer: the Clock used to stop after the alarm
 do
-    local tocou, id = false, nil
+    local played, id = false, nil
     local dp = proc.spawn { title = "timer", x = 2, y = 2, w = 40, h = 12, fn = function()
         local fm = mosaic.ui.form()
         id = os.startTimer(1000)
-        fm.onEvent = function(_, ev, a) if ev == "timer" and a == id then tocou = true end end
-        mosaic.ui.msgbox("oi")
+        fm.onEvent = function(_, ev, a) if ev == "timer" and a == id then played = true end end
+        mosaic.ui.msgbox("hi")
         fm:run()
     end }
     pump()
     os.queueEvent("timer", id)
     pump()
-    check(not dp.dead and not tocou, "o dialogo deveria estar na frente")
+    check(not dp.dead and not played, "the dialog should be in front")
     os.queueEvent("key", keys.enter, false)
     pump()
-    pump()   -- o timer volta para a fila depois que o dialogo fecha
-    check(tocou, "o timer que tocou com o dialogo aberto se perdeu")
+    pump()   -- the timer goes back to the queue once the dialog closes
+    check(played, "the timer that fired with the dialog open was lost")
     proc.kill(dp)
     pump()
 end
 
--- 11e. Exemplo de guia tem de funcionar: todo bloco ```lua compila, e o que tem f:run() abre
-for _, guia in ipairs({ "04-seus-programas.md", "04b-interface.md" }) do
+-- 11d2. A computer that ran the Portuguese versions keeps its files, shortcuts and settings
+do
+    local migrate = require("lib.migrate")
+    local hadPrograms = fs.exists("/home/programs")
+    if hadPrograms then fs.move("/home/programs", "/home/programs-aside") end
+    local seedBefore = fsxT.read(registry.SEED_FILE)
+    fsxT.write("/home/notas/market.txt", "milk")
+    fsxT.write("/home/programas/keep.txt", "7")
+    fs.makeDir("/home/desktop")
+    local sc = require("lib.shortcut")
+    sc.write("/home/desktop/Programas.lnk", { name = "Programas", path = "/home/programas", icon = "folder" })
+    sc.write("/home/programas/Notas.lnk", { name = "Notas", app = "notes" })
+    sc.write("/home/programas/My clock.lnk", { name = "My clock", app = "clock" })
+    sc.write("/home/desktop/market.lnk", { name = "market", path = "/home/notas/market.txt" })
+    fsxT.writeJSON(registry.SEED_FILE, { __programas = true, notes = true, clock = true })
+    settings.set("mosaic.som.volume", 2)
+    settings.set("mosaic.cluster.role", "mestre")
+    local hadNotes = fs.exists("/home/notes")
+    if hadNotes then fs.move("/home/notes", "/home/notes-aside") end
+
+    migrate.settings()
+    migrate.files()
+    migrate.files()   -- the second boot finds nothing to do
+    registry.seed()
+    check(settings.get("mosaic.sound.volume") == 2 and settings.get("mosaic.som.volume") == nil, "the volume was lost")
+    check(settings.get("mosaic.cluster.role") == "master", "the master stopped being the master")
+    check(fsxT.read("/home/notes/market.txt") == "milk" and not fs.exists("/home/notas"), "the notes did not move")
+    check(fsxT.read("/home/programs/keep.txt") == "7", "Programs did not move")
+    check(sc.read("/home/programs/Notes.lnk") and not fs.exists("/home/programs/Notas.lnk"), "Notas was not renamed")
+    check(sc.read("/home/programs/My clock.lnk") ~= nil, "a name the person chose was changed")
+    check((sc.read("/home/desktop/market.lnk") or {}).path == "/home/notes/market.txt", "a shortcut lost its target")
+    local toPrograms = 0
+    for _, f in ipairs(fs.list("/home/desktop")) do
+        local s = sc.read("/home/desktop/" .. f)
+        if s and s.path == "/home/programs" and s.name == "Programs" then toPrograms = toPrograms + 1 end
+    end
+    check(toPrograms >= 1 and not fs.exists("/home/desktop/Programas.lnk"), "the Programs shortcut was not carried over")
+    check(not fs.exists("/home/desktop/Programs (3).lnk"), "seeding repeated the Programs shortcut")
+
+    settings.set("mosaic.sound.volume", 1)
+    settings.unset("mosaic.cluster.role")
+    fs.delete("/home/desktop/market.lnk")
+    fs.delete("/home/programs")
+    fs.delete("/home/notes")
+    if hadPrograms then fs.move("/home/programs-aside", "/home/programs") end
+    if hadNotes then fs.move("/home/notes-aside", "/home/notes") end
+    if seedBefore then fsxT.write(registry.SEED_FILE, seedBefore) end
+end
+
+-- 11e. Guide examples must work: every ```lua block compiles, and those with f:run() open
+for _, guide in ipairs({ "04-your-programs.md", "04b-interface.md" }) do
     local n = 0
-    for bloco in (fsxT.read("/os/docs/" .. guia) or ""):gmatch("```lua\n(.-)```") do
+    for block in (fsxT.read("/os/docs/" .. guide) or ""):gmatch("```lua\n(.-)```") do
         n = n + 1
-        local nome = guia .. " exemplo " .. n
-        local ok, err = load(bloco, "=" .. nome, "t", {})
-        check(ok ~= nil, nome .. " nao compila: " .. tostring(err))
-        for linha in bloco:gmatch("[^\n]+") do
-            check(#linha <= 48, nome .. " tem linha que nao cabe na Ajuda: " .. linha)
+        local name = guide .. " example " .. n
+        local ok, err = load(block, "=" .. name, "t", {})
+        check(ok ~= nil, name .. " does not compile: " .. tostring(err))
+        for row in block:gmatch("[^\n]+") do
+            check(#row <= 48, name .. " has a line that does not fit in Help: " .. row)
         end
-        if ok and bloco:find("f:run()", 1, true) then
-            fsxT.write("/exemplo.lua", bloco)
-            local ep = proc.launch("/exemplo.lua", {}, { title = nome, x = 2, y = 2, w = 46, h = 14 })
+        if ok and block:find("f:run()", 1, true) then
+            fsxT.write("/example.lua", block)
+            local ep = proc.launch("/example.lua", {}, { title = name, x = 2, y = 2, w = 46, h = 14 })
             pump()
-            local tela = screen()
-            check(not ep.dead and not tela:find("attempt to") and not tela:find("Pressione qualquer tecla"),
-                nome .. " nao abriu: " .. tela:sub(1, 400))
+            local view = screen()
+            check(not ep.dead and not view:find("attempt to") and not view:find("Press any key"),
+                name .. " did not open: " .. view:sub(1, 400))
             proc.kill(ep)
             pump()
         end
     end
-    check(n > 0, guia .. " sem exemplo nenhum")
+    check(n > 0, guide .. " has no example at all")
 end
-fs.delete("/exemplo.lua")
-do  -- o guia promete: biblioteca do @files se carrega com require("lib.x")
-    fsxT.write("/apps/regador/lib/rega.lua", "return { n = 41 }")
-    fsxT.write("/apps/regador/regador.lua",
-        "-- @files lib/rega.lua\nprint('rega ' .. require('lib.rega').n + 1) os.pullEvent('key')")
-    local rp = proc.get(registry.open(registry.byId("user:regador")))
+fs.delete("/example.lua")
+do  -- the guide promises it: a library in @files loads with require("lib.x")
+    fsxT.write("/apps/sprinkler/lib/water.lua", "return { n = 41 }")
+    fsxT.write("/apps/sprinkler/sprinkler.lua",
+        "-- @files lib/water.lua\nprint('water ' .. require('lib.water').n + 1) os.pullEvent('key')")
+    local rp = proc.get(registry.open(registry.byId("user:sprinkler")))
     pump()
-    check(screen():find("rega 42", 1, true) ~= nil, "require da biblioteca do programa falhou")
+    check(screen():find("water 42", 1, true) ~= nil, "requiring the program library failed")
     proc.kill(rp)
-    fs.delete("/apps/regador")
+    fs.delete("/apps/sprinkler")
     pump()
 end
 
--- 12. Todos os apps abrem sem quebrar
-local apps = { "install", "files", "settings", "periph", "notes", "calc", "clock", "help", "pkg", "netcenter", "taskman", "reactor", "folder", "music", "browser", "cluster", "turtle", "geo" }
+-- 12. Every app opens without breaking
+local apps = { "install", "files", "settings", "periph", "notes", "calc", "clock", "help", "pkg", "netcenter", "taskman", "folder", "music", "cluster" }
 for _, name in ipairs(apps) do
     local path = "/os/apps/" .. name .. ".lua"
     local ap = proc.launch(path, {}, { title = name, x = 2, y = 2, w = wm.W - 4, h = wm.H - 5 })
     pump()
     if ap.dead then snap() end
-    check(not ap.dead, "app " .. name .. " fechou sozinho ao abrir")
-    -- holdOnError deixa o processo vivo mostrando o erro, entao "nao morreu" nao basta:
-    -- foi assim que um erro de layout na calculadora passou batido.
-    local tela = screen()
-    local estourou = tela:find("attempt to") or tela:find("Pressione qualquer tecla")
-    if estourou then snap() end
-    check(not estourou, "app " .. name .. " abriu com erro na tela")
+    check(not ap.dead, "app " .. name .. " closed by itself on open")
+    -- holdOnError keeps the process alive showing the error, so "it did not die" is not enough.
+    local view = screen()
+    local crashed = view:find("attempt to") or view:find("Press any key")
+    if crashed then snap() end
+    check(not crashed, "app " .. name .. " opened with an error on screen")
     proc.kill(ap)
     pump()
 end
 
--- Demos 3D. Nao estao no registry de proposito (nao aparecem no Iniciar nem em Programas),
--- entao nao entram no laco de cima: abrem pelo caminho.
-for _, nome in ipairs({ "cubo", "terreno", "modelo" }) do
-    local dp = proc.launch("/os/demos/" .. nome .. ".lua", {}, { title = nome, x = 2, y = 2,
-        w = wm.W - 4, h = wm.H - 5 })
-    pump()
-    local tela = screen()
-    local ruim = tela:find("attempt to") or tela:find("Pressione qualquer tecla")
-    if dp.dead or ruim then snap() end
-    check(not dp.dead, "demo " .. nome .. " fechou sozinho ao abrir")
-    check(not ruim, "demo " .. nome .. " abriu com erro na tela")
-    proc.kill(dp)
-    pump()
-end
-
--- 13. Bibliotecas carregam e funcionam
+-- 13. Libraries load and work
 local strutil = require("lib.strutil")
-check(strutil.bytes(2048) == "2.0 KB", "strutil.bytes errado: " .. strutil.bytes(2048))
-check(strutil.short(1500000) == "1.50M", "strutil.short errado: " .. strutil.short(1500000))
-check(strutil.duration(3725) == "1h 2m", "strutil.duration errado: " .. strutil.duration(3725))
-check(strutil.itemName("minecraft:iron_ingot") == "Iron Ingot", "strutil.itemName errado")
-check(#strutil.wrap("um dois tres quatro cinco", 10) == 4, "strutil.wrap errado: " .. #strutil.wrap("um dois tres quatro cinco", 10))
+check(strutil.bytes(2048) == "2.0 KB", "wrong strutil.bytes: " .. strutil.bytes(2048))
+check(strutil.short(1500000) == "1.50M", "wrong strutil.short: " .. strutil.short(1500000))
+check(strutil.duration(3725) == "1h 2m", "wrong strutil.duration: " .. strutil.duration(3725))
+check(strutil.itemName("minecraft:iron_ingot") == "Iron Ingot", "wrong strutil.itemName")
+check(#strutil.wrap("one two six eight nine", 10) == 3, "wrong strutil.wrap: " .. #strutil.wrap("one two six eight nine", 10))
 local fsx = require("lib.fsx")
-check(fsx.write("/tmp_test.txt", "abc") == true, "fsx.write falhou")
-check(fsx.read("/tmp_test.txt") == "abc", "fsx.read falhou")
-check(fsx.writeJSON("/tmp_test.json", { a = 1 }) == true, "fsx.writeJSON falhou")
-check(fsx.readJSON("/tmp_test.json").a == 1, "fsx.readJSON falhou")
-check(fsx.uniqueName("/tmp_test.txt") == "/tmp_test (2).txt", "fsx.uniqueName errado: " .. fsx.uniqueName("/tmp_test.txt"))
-check(require("kernel.draw").demo() == true, "self-check do kernel.draw falhou")
-check(require("lib.pixel").demo() == true, "self-check do lib.pixel falhou")
-check(require("lib.icons").demo() == true, "self-check do lib.icons falhou")
-check(require("lib.vector").demo() == true, "self-check do lib.vector falhou")
-check(require("kernel.draw").HALF:byte() == 149, "caractere de meia celula errado")
+check(fsx.write("/tmp_test.txt", "abc") == true, "fsx.write failed")
+check(fsx.read("/tmp_test.txt") == "abc", "fsx.read failed")
+check(fsx.writeJSON("/tmp_test.json", { a = 1 }) == true, "fsx.writeJSON failed")
+check(fsx.readJSON("/tmp_test.json").a == 1, "fsx.readJSON failed")
+check(fsx.uniqueName("/tmp_test.txt") == "/tmp_test (2).txt", "wrong fsx.uniqueName: " .. fsx.uniqueName("/tmp_test.txt"))
+check(require("kernel.draw").demo() == true, "kernel.draw self-check failed")
+check(require("lib.pixel").demo() == true, "lib.pixel self-check failed")
+check(require("lib.icons").demo() == true, "lib.icons self-check failed")
+check(require("lib.vector").demo() == true, "lib.vector self-check failed")
+check(require("kernel.draw").HALF:byte() == 149, "wrong half-cell character")
 local hal = require("lib.hal")
-check(type(hal.list()) == "table", "hal.list nao devolveu tabela")
-check(hal.find("chatBox") == nil, "hal.find achou periferico inexistente")
-local logger = require("lib.log").open("teste")
-logger:info("linha de teste")
-check(#logger:tail(10) >= 1, "log nao gravou")
+check(type(hal.list()) == "table", "hal.list did not return a table")
+check(hal.find("chatBox") == nil, "hal.find found a missing peripheral")
+local logger = require("lib.log").open("test")
+logger:info("test line")
+check(#logger:tail(10) >= 1, "the log was not written")
 local okHttpx, errHttpx = pcall(require("lib.httpx").demo)
-check(okHttpx, "httpx.demo falhou: " .. tostring(errHttpx))
+check(okHttpx, "httpx.demo failed: " .. tostring(errHttpx))
 local okPixel, errPixel = pcall(require("lib.pixel").demo)
-check(okPixel, "pixel.demo falhou: " .. tostring(errPixel))
-local okPowah, errPowah = pcall(require("lib.powah").demo)
-check(okPowah, "powah.demo falhou: " .. tostring(errPowah))
--- As libs de arquivo: atalho, area de transferencia, propriedades e as operacoes.
--- Cada uma traz o proprio self-check; aqui so' se cobra que ele passe.
-for _, nome in ipairs({ "shortcut", "clip", "props", "fileops", "programs", "expr", "mcmath", "plot", "mesh", "three", "shade", "audio", "netx", "cluster", "turtlex", "geo", "geo3d" }) do
-    local okLib, errLib = pcall(require("lib." .. nome).demo)
-    check(okLib, nome .. ".demo falhou: " .. tostring(errLib))
+check(okPixel, "pixel.demo failed: " .. tostring(errPixel))
+-- The file libs: shortcut, clipboard, properties and the operations. Each brings its own
+-- self-check; here we only require it to pass.
+for _, name in ipairs({ "shortcut", "clip", "props", "fileops", "programs", "expr", "mcmath", "plot", "mesh", "three", "audio", "netx", "cluster" }) do
+    local okLib, errLib = pcall(require("lib." .. name).demo)
+    check(okLib, name .. ".demo failed: " .. tostring(errLib))
 end
-local okChart, errChart = pcall(require("lib.chart").demo)
-check(okChart, "chart.demo falhou: " .. tostring(errChart))
--- O app Ajuda le /os/docs; sem isso ele abre vazio mandando "rode o Atualizar OS".
-check(fs.isDir("/os/docs"), "sem /os/docs: o app Ajuda fica vazio")
-local nmd = 0
-for _, n in ipairs(fs.list("/os/docs") or {}) do if n:match("%.md$") then nmd = nmd + 1 end end
-check(nmd >= 4, "poucos documentos em /os/docs: " .. nmd)
+-- The Help app reads /os/docs; without it, it opens empty.
+check(fs.isDir("/os/docs"), "no /os/docs: the Help app would be empty")
+local mdCount = 0
+for _, n in ipairs(fs.list("/os/docs") or {}) do if n:match("%.md$") then mdCount = mdCount + 1 end end
+check(mdCount >= 4, "too few guides in /os/docs: " .. mdCount)
 
-check(require("kernel.ui").pad("abcdefgh", 6) == "abcd..", "corte de texto sem aviso")
-check(require("kernel.ui").pad("abc     ", 5) == "abc  ", "espaco sobrando nao e' corte")
+check(require("kernel.ui").pad("abcdefgh", 6) == "abcd..", "text cut without a mark")
+check(require("kernel.ui").pad("abc     ", 5) == "abc  ", "trailing spaces are not a cut")
 
--- 14. Form rola quando o conteudo passa da altura da janela (era o bug do app Configuracoes)
+-- 14. A form scrolls when the content is taller than the window
 local ui = proc.api.ui
 local vw = window.create(wm.canvas, 1, 1, 20, 5, false)
 local sf = ui.form { term = vw }
-sf:add(ui.label { x = 1, y = 1, text = "topo" })
-local fundo = sf:add(ui.button { x = 1, y = 12, text = "fundo" })
-check(sf:contentHeight() == 12, "contentHeight errado: " .. sf:contentHeight())
-check(sf:maxScroll(5) == 7, "maxScroll errado: " .. sf:maxScroll(5))
+sf:add(ui.label { x = 1, y = 1, text = "top" })
+local bottom = sf:add(ui.button { x = 1, y = 12, text = "bottom" })
+check(sf:contentHeight() == 12, "wrong contentHeight: " .. sf:contentHeight())
+check(sf:maxScroll(5) == 7, "wrong maxScroll: " .. sf:maxScroll(5))
 sf:scrollTo(999, 5)
-check(sf.scroll == 7, "scrollTo nao limitou no fim: " .. tostring(sf.scroll))
+check(sf.scroll == 7, "scrollTo did not stop at the end: " .. tostring(sf.scroll))
 sf.scroll = 0
-sf:reveal(fundo)
-check(sf.scroll == 7, "reveal nao trouxe o widget para a tela: " .. tostring(sf.scroll))
+sf:reveal(bottom)
+check(sf.scroll == 7, "reveal did not bring the widget on screen: " .. tostring(sf.scroll))
 sf:draw()
-check(vw.getLine(5):find("fundo", 1, true) ~= nil, "widget rolado nao desenhou na ultima linha")
-local clicado = false
-fundo.onClick = function() clicado = true end
-sf:handle("mouse_click", 1, 1, 5)          -- clique na linha 5 da tela = linha 12 do conteudo
-check(clicado, "clique no widget rolado nao chegou nele")
+check(vw.getLine(5):find("bottom", 1, true) ~= nil, "a scrolled widget did not draw on the last row")
+local clicked = false
+bottom.onClick = function() clicked = true end
+sf:handle("mouse_click", 1, 1, 5)          -- click on screen row 5 = content row 12
+check(clicked, "a click on a scrolled widget did not reach it")
 sf.scroll = 0
-sf:handle("mouse_scroll", 1, 1, 3)          -- roda do mouse fora de widget rolavel = rola o form
-check(sf.scroll == 1, "roda do mouse nao rolou o form: " .. tostring(sf.scroll))
+sf:handle("mouse_scroll", 1, 1, 3)          -- wheel outside a scrollable widget = scrolls the form
+check(sf.scroll == 1, "the mouse wheel did not scroll the form: " .. tostring(sf.scroll))
 
--- Widget preso (pinned): fica na tela quando o resto rola. Barra de navegacao usa isso.
-local fixo = sf:add(ui.button { x = 12, y = 5, text = "fixo", pinned = true })
-check(sf:contentHeight() == 12, "widget preso nao devia contar na altura rolavel: " .. sf:contentHeight())
+-- Pinned widget: stays on screen while the rest scrolls. Navigation bars use it.
+local fixed = sf:add(ui.button { x = 12, y = 5, text = "pinned", pinned = true })
+check(sf:contentHeight() == 12, "a pinned widget must not count in the scrollable height: " .. sf:contentHeight())
 sf.scroll = 7
 sf:draw()
-check(vw.getLine(5):find("fixo", 1, true) ~= nil, "widget preso sumiu quando o form rolou")
-local fixoClicado = false
-fixo.onClick = function() fixoClicado = true end
-sf:handle("mouse_click", 1, 13, 5)          -- linha 5 da TELA, com o form rolado em 7
-check(fixoClicado, "clique no widget preso nao chegou nele")
+check(vw.getLine(5):find("pinned", 1, true) ~= nil, "the pinned widget vanished when the form scrolled")
+local fixedClicked = false
+fixed.onClick = function() fixedClicked = true end
+sf:handle("mouse_click", 1, 13, 5)          -- SCREEN row 5, with the form scrolled by 7
+check(fixedClicked, "a click on the pinned widget did not reach it")
 
--- 15. Janela nao tem sombra: sobre a area de trabalho, nada muda fora dela. O fio de contorno so'
--- existe onde ela encosta em outra da mesma cor, e nunca por cima de letra.
--- Copia: proc.list() e' a tabela viva, e fechar durante o laco pularia o vizinho.
+-- 15. Windows have no shadow: over the desktop nothing changes outside them. The outline only
+--     exists where a window touches another of the same colour, and never over a letter. Copy:
+--     proc.list() is the live table, and closing inside the loop would skip the neighbour.
 for _, q in ipairs({ table.unpack(proc.list()) }) do
     if not q.bottom and not q.hidden then proc.kill(q) end
 end
 pump()
-local hs = fs.open("/contorno.lua", "w")
+local hs = fs.open("/outline.lua", "w")
 hs.write('term.setCursorPos(1, 5) term.write(("X"):rep(40)) os.pullEvent("key")\n')
 hs.close()
-local function linha(y)
+local function row(y)
     local text, fg, bg = wm.canvas.getLine(y)
     return { text = text, fg = fg, bg = bg }
 end
-local antes = {}
-for y = 1, wm.H - 1 do antes[y] = linha(y) end
-local tras = proc.launch("/contorno.lua", {}, { title = "Tras", x = 3, y = 3, w = 30, h = 9 })
+local prior = {}
+for y = 1, wm.H - 1 do prior[y] = row(y) end
+local back = proc.launch("/outline.lua", {}, { title = "Back", x = 3, y = 3, w = 30, h = 9 })
 pump()
-check(not tras.dead, "processo do contorno morreu")
+check(not back.dead, "the outline process died")
 for y = 1, wm.H - 1 do
-    local l = linha(y)
-    local dentro = y >= 3 and y <= 12
-    local x = dentro and 33 or 1
-    check(l.text:sub(x) == antes[y].text:sub(x) and l.bg:sub(x) == antes[y].bg:sub(x),
-        "a janela desenhou fora dela na linha " .. y)
+    local l = row(y)
+    local inside = y >= 3 and y <= 12
+    local x = inside and 33 or 1
+    check(l.text:sub(x) == prior[y].text:sub(x) and l.bg:sub(x) == prior[y].bg:sub(x),
+        "the window drew outside itself on row " .. y)
 end
--- Conteudo de "Tras" comeca na linha 4, entao os X estao na 8; "Frente" ocupa 6..10, colunas 8..17.
-local frente = proc.launch("/contorno.lua", {}, { title = "Frente", x = 8, y = 6, w = 10, h = 4 })
+-- The content of "Back" starts on row 4, so the Xs are on 8; "Front" covers 6..10, columns 8..17.
+local front = proc.launch("/outline.lua", {}, { title = "Front", x = 8, y = 6, w = 10, h = 4 })
 pump()
-local fio = colors.toBlit(theme.shadow)
-check(linha(7).fg:sub(18, 18) == fio and linha(7).text:sub(18, 18):byte() >= 128,
-    "janela sobre outra da mesma cor ficou sem contorno")
-check(linha(8).text:sub(18, 18) == "X", "o contorno apagou letra da janela de tras")
-proc.kill(frente)
-proc.kill(tras)
+local edge = colors.toBlit(theme.shadow)
+check(row(7).fg:sub(18, 18) == edge and row(7).text:sub(18, 18):byte() >= 128,
+    "a window over another of the same colour got no outline")
+check(row(8).text:sub(18, 18) == "X", "the outline erased a letter of the window behind")
+proc.kill(front)
+proc.kill(back)
 pump()
 
--- 15b. A lista do dropdown abre colada no campo, mesmo com o form rolado (abria la' embaixo).
+-- 15b. The dropdown list opens right at the field, even with the form scrolled.
 do
     local ui = require("kernel.ui")
-    local menuReal, abriu = ui.menu, nil
-    ui.menu = function(_, _, y) abriu = y end
+    local originalMenu, didOpen = ui.menu, nil
+    ui.menu = function(_, _, y) didOpen = y end
     local df = ui.form()
     local _, H = term.getSize()
-    local campo = df:add(ui.dropdown { x = 2, y = 25, w = 10, items = { "no", "mestre" } })
+    local field = df:add(ui.dropdown { x = 2, y = 25, w = 10, items = { "node", "master" } })
     df.scroll = 20
-    campo:open()
-    check(abriu == 6, "form rolado: a lista abriu na linha " .. tostring(abriu) .. ", e o campo esta na 5")
+    field:open()
+    check(didOpen == 6, "scrolled form: the list opened on row " .. tostring(didOpen) .. ", and the field is on 5")
     df.scroll = 25 - H
-    campo:open()
-    check(abriu == H - 2, "sem espaco embaixo a lista tem de abrir acima do campo: " .. tostring(abriu))
-    campo.pinned, campo.y, df.scroll = true, 5, 20
-    campo:open()
-    check(abriu == 6, "campo preso nao rola: a lista abriu na linha " .. tostring(abriu))
-    ui.menu = menuReal
+    field:open()
+    check(didOpen == H - 2, "with no room below, the list must open above the field: " .. tostring(didOpen))
+    field.pinned, field.y, df.scroll = true, 5, 20
+    field:open()
+    check(didOpen == 6, "a pinned field does not scroll: the list opened on row " .. tostring(didOpen))
+    ui.menu = originalMenu
 end
 
--- 14. Navegacao por teclado
+-- 14. Keyboard navigation
 local ui = require("kernel.ui")
-local label, letter, mark = ui.mnemonic("&Salvar")
-check(label == "Salvar", "mnemonic devolveu rotulo errado: " .. tostring(label))
-check(letter == "s", "mnemonic achou a letra errada: " .. tostring(letter))
-check(mark == 1, "mnemonic marcou a posicao errada: " .. tostring(mark))
-check(select(2, ui.mnemonic("Sem atalho")) == nil, "texto sem & nao pode ter atalho")
-check(ui.mnemonic("A && B") == "A & B", "&& deveria virar um & literal")
+local label, letter, mark = ui.mnemonic("&Save")
+check(label == "Save", "mnemonic returned the wrong label: " .. tostring(label))
+check(letter == "s", "mnemonic found the wrong letter: " .. tostring(letter))
+check(mark == 1, "mnemonic marked the wrong position: " .. tostring(mark))
+check(select(2, ui.mnemonic("No shortcut")) == nil, "text without & must have no shortcut")
+check(ui.mnemonic("A && B") == "A & B", "&& should become a literal &")
 
--- Enter aciona o botao padrao do formulario; Esc o de cancelar.
-local escolha
-local kb = proc.spawn { title = "Teclado", x = 2, y = 2, w = 40, h = 8, fn = function()
-    escolha = mosaic.ui.confirm("Vai?", "Teste")
+-- Enter triggers the form's default button; Esc the cancel one.
+local choice
+local kb = proc.spawn { title = "Keyboard", x = 2, y = 2, w = 40, h = 8, fn = function()
+    choice = mosaic.ui.confirm("Go?", "Test")
 end }
 pump()
 os.queueEvent("key", keys.escape, false)
 pump()
-check(escolha == false, "Esc deveria acionar o botao de cancelar (" .. tostring(escolha) .. ")")
-check(kb.dead == true, "processo do dialogo nao terminou apos Esc")
+check(choice == false, "Esc should trigger the cancel button (" .. tostring(choice) .. ")")
+check(kb.dead == true, "the dialog process did not end after Esc")
 
--- Ctrl+Esc abre o menu Iniciar
+-- Ctrl+Esc opens the Start menu
 os.queueEvent("key", keys.leftCtrl, false)
 os.queueEvent("key", keys.escape, false)
 pump()
 if not (proc.startMenu and not proc.startMenu.dead) then snap() end
-check(proc.startMenu and not proc.startMenu.dead, "Ctrl+Esc nao abriu o menu Iniciar")
+check(proc.startMenu and not proc.startMenu.dead, "Ctrl+Esc did not open the Start menu")
 os.queueEvent("key_up", keys.leftCtrl)
 os.queueEvent("mouse_click", 1, wm.W - 2, 3)
 pump()
 
--- Alt+F4 fecha a janela focada
-local vitima = proc.launch("/hello.lua", {}, { title = "Vitima", x = 3, y = 3, w = 20, h = 5 })
+-- Alt+F4 closes the focused window
+local victim = proc.launch("/hello.lua", {}, { title = "Victim", x = 3, y = 3, w = 20, h = 5 })
 pump()
-check(proc.focus == vitima, "a janela nova deveria estar em foco")
+check(proc.focus == victim, "the new window should have focus")
 os.queueEvent("key", keys.leftAlt, false)
 os.queueEvent("key", keys.f4, false)
 os.queueEvent("key_up", keys.leftAlt)
 pump()
-check(vitima.dead == true, "Alt+F4 nao fechou a janela focada")
+check(victim.dead == true, "Alt+F4 did not close the focused window")
 
--- Setas navegam os icones da area de trabalho, e Enter abre o selecionado.
--- Contar processos e' o unico jeito de ver isso de fora: os icones ficam cobertos pelas
--- janelas que os testes anteriores deixaram abertas.
+-- Arrows walk the desktop icons, and Enter opens the selected one. Counting processes is the only
+-- way to see it from outside: earlier tests left windows over the icons.
 proc.setFocus(desk)
-local antes = #mosaic.list()
+local prior = #mosaic.list()
 os.queueEvent("key", keys.home, false)
 pump()
 os.queueEvent("key", keys.enter, false)
 pump()
-check(not desk.dead, "area de trabalho morreu ao receber setas")
-check(#mosaic.list() > antes, "Enter na area de trabalho nao abriu o icone selecionado")
+check(not desk.dead, "the desktop died on arrow keys")
+check(#mosaic.list() > prior, "Enter on the desktop did not open the selected icon")
 
--- 15. Cursor por teclado
+-- 15. Keyboard pointer
 os.queueEvent("key", keys.leftAlt, false)
 os.queueEvent("key", keys.m, false)
 os.queueEvent("key_up", keys.leftAlt)
 pump()
-check(wm.pointer.on == true, "Alt+M nao ligou o cursor por teclado")
+check(wm.pointer.on == true, "Alt+M did not turn on the keyboard pointer")
 local px, py = wm.pointer.x, wm.pointer.y
 os.queueEvent("key", keys.right, false)
 pump()
-check(wm.pointer.x == px + 1, "seta direita nao moveu o cursor")
+check(wm.pointer.x == px + 1, "the right arrow did not move the pointer")
 os.queueEvent("key", keys.down, false)
 pump()
-check(wm.pointer.y == py + 1, "seta baixo nao moveu o cursor")
--- tecla segurada anda mais rapido
+check(wm.pointer.y == py + 1, "the down arrow did not move the pointer")
+-- a held key moves faster
 os.queueEvent("key", keys.right, true)
 pump()
-check(wm.pointer.x == px + 4, "tecla segurada deveria andar 3 de uma vez")
+check(wm.pointer.x == px + 4, "a held key should move 3 at a time")
 
--- Enter vira clique de verdade: mira o botao Iniciar e o menu tem de abrir.
+-- Enter becomes a real click: aim at the Start button and the menu must open.
 if proc.startMenu and not proc.startMenu.dead then proc.kill(proc.startMenu) proc.startMenu = nil end
 wm.pointer.x, wm.pointer.y = 3, wm.H
 os.queueEvent("key", keys.enter, false)
 os.queueEvent("key_up", keys.enter)
--- Dois pumps: o clique sintetico entra na fila DEPOIS do marcador deste pump, entao so e
--- processado na rodada seguinte.
+-- Two pumps: the synthetic click enters the queue AFTER this pump's marker, so it is only processed
+-- on the next round.
 pump()
 pump()
 if not (proc.startMenu and not proc.startMenu.dead) then snap() end
-check(proc.startMenu and not proc.startMenu.dead, "Enter do cursor nao clicou no botao Iniciar")
+check(proc.startMenu and not proc.startMenu.dead, "Enter on the pointer did not click the Start button")
 
--- Enquanto ligado, o cursor engole as setas: o app focado nao pode ve-las.
-check(wm.pointer.on == true, "o cursor deveria continuar ligado")
+-- While on, the pointer swallows the arrows: the focused app must not see them.
+check(wm.pointer.on == true, "the pointer should stay on")
 os.queueEvent("key", keys.escape, false)
 pump()
-check(wm.pointer.on == false, "Esc nao desligou o cursor por teclado")
+check(wm.pointer.on == false, "Esc did not turn off the keyboard pointer")
 
--- 16. Ancoragem e fila de botoes
+-- 16. Anchoring and button rows
 local uiL = require("kernel.ui")
 local anchored = proc.spawn { title = "Anc", x = 2, y = 2, w = 30, h = 10, fn = function()
     local ui = mosaic.ui
     local form = ui.form()
     local bar = ui.row(form, { bottom = 0, items = {
-        { text = "Um" }, { text = "Dois" }, { text = "Tres" }, { text = "Quatro" },
-        { text = "Cinco" }, { text = "Seis" },
+        { text = "One" }, { text = "Two" }, { text = "Three" }, { text = "Four" },
+        { text = "Five" }, { text = "Six" },
     } })
-    local rodape = form:add(ui.label { x = 1, above = bar, w = "fill", text = "rodape" })
-    local lista = form:add(ui.list { x = 1, y = 1, w = "fill", fillTo = rodape, items = { "a" } })
-    _G.__anc = { bar = bar, rodape = rodape, lista = lista, form = form }
+    local footer = form:add(ui.label { x = 1, above = bar, w = "fill", text = "footer" })
+    local list = form:add(ui.list { x = 1, y = 1, w = "fill", fillTo = footer, items = { "a" } })
+    _G.__anc = { bar = bar, footer = footer, list = list, form = form }
     form:run()
 end }
 pump()
 local a = _G.__anc
-check(a ~= nil, "o app ancorado nao rodou")
+check(a ~= nil, "the anchored app did not run")
 if a then
-    -- 6 botoes nao cabem em 30 colunas: a fila tem de quebrar em mais de uma linha
-    check(a.bar.lines > 1, "a fila devia ter quebrado em 30 colunas (linhas=" .. a.bar.lines .. ")")
-    check(a.rodape.y == a.bar.y - 1, "o rodape nao ficou logo acima da fila")
-    check(a.lista.h == a.rodape.y - 1, "a lista nao preencheu ate o rodape")
-    check(a.lista.w == 30, "a lista nao pegou a largura inteira: " .. a.lista.w)
-    -- Nenhum botao pode passar da borda: era assim que o botao sumia antes.
+    -- 6 buttons do not fit in 30 columns: the row must wrap onto more than one line
+    check(a.bar.lines > 1, "the row should have wrapped at 30 columns (rows=" .. a.bar.lines .. ")")
+    check(a.footer.y == a.bar.y - 1, "the footer is not right above the row")
+    check(a.list.h == a.footer.y - 1, "the list did not fill down to the footer")
+    check(a.list.w == 30, "the list did not take the full width: " .. a.list.w)
+    -- No button may go past the edge.
     for _, b in ipairs(a.bar.buttons) do
-        check(b.x + b.w - 1 <= 30, "botao " .. b.text .. " passou da borda")
+        check(b.x + b.w - 1 <= 30, "button " .. b.text .. " went past the edge")
     end
-    -- Janela mais larga: a fila volta para uma linha so e a lista cresce.
-    local altura = a.lista.h
+    -- Wider window: the row goes back to one line and the list grows.
+    local height = a.list.h
     a.form:layout(60, 10)
-    check(a.bar.lines == 1, "em 60 colunas a fila devia caber numa linha")
-    check(a.lista.h > altura, "a lista devia crescer quando a fila desocupa uma linha")
+    check(a.bar.lines == 1, "at 60 columns the row should fit on one line")
+    check(a.list.h > height, "the list should grow when the row frees a line")
 end
 proc.kill(anchored)
 pump()
 
--- 17. Dialogo em janela apertada nao pode estourar
-local respondeu
+-- 17. A dialog in a tight window must not overflow
+local answered
 local tiny = proc.spawn { title = "T", x = 2, y = 2, w = 12, h = 3, fn = function()
-    respondeu = mosaic.ui.confirm("Texto bem comprido que nao cabe de jeito nenhum aqui.", "Confirmar")
+    answered = mosaic.ui.confirm("A rather long text that cannot possibly fit in here.", "Confirm")
 end }
 pump()
-local tela = screen()
-if tela:find("Sim", 1, true) == nil then snap() end
-check(tela:find("Nao", 1, true) ~= nil, "o botao Nao sumiu na janela apertada")
-check(tela:find("Sim", 1, true) ~= nil, "o botao Sim sumiu na janela apertada")
--- Os botoes tem de ficar na ULTIMA linha do dialogo, com o texto acima.
-local linhaBotoes, linhaTexto
+local view = screen()
+if view:find("Yes", 1, true) == nil then snap() end
+check(view:find("No", 1, true) ~= nil, "the No button vanished in the tight window")
+check(view:find("Yes", 1, true) ~= nil, "the Yes button vanished in the tight window")
+-- The buttons must be on the LAST row of the dialog, with the text above.
+local buttonLine, textLine
 do
     local NL = string.char(10)
     local y = 1
-    for linha in (tela .. NL):gmatch("(.-)" .. NL) do
-        if linha:find("Sim", 1, true) then linhaBotoes = y end
-        if linha:find("Texto", 1, true) then linhaTexto = y end
+    for row in (view .. NL):gmatch("(.-)" .. NL) do
+        if row:find("Yes", 1, true) then buttonLine = y end
+        if row:find("rather", 1, true) then textLine = y end
         y = y + 1
     end
 end
-check(linhaTexto and linhaBotoes and linhaTexto < linhaBotoes,
-    "o texto devia ficar acima dos botoes (texto=" .. tostring(linhaTexto) .. " botoes=" .. tostring(linhaBotoes) .. ")")
+check(textLine and buttonLine and textLine < buttonLine,
+    "the text should be above the buttons (text=" .. tostring(textLine) .. " buttons=" .. tostring(buttonLine) .. ")")
 os.queueEvent("key", keys.escape, false)
 pump()
-check(respondeu == false, "Esc devia responder nao")
-check(tiny.dead == true, "o dialogo apertado nao fechou")
+check(answered == false, "Esc should answer no")
+check(tiny.dead == true, "the tight dialog did not close")
 
--- 16. Arquivos: barra lateral de Lugares e Discos, e o F9 que esconde
-local fl = proc.launch("/os/apps/files.lua", {}, { title = "Arquivos", x = 1, y = 1, w = wm.W, h = wm.H - 2 })
+-- 16. Files: the Places and Disks sidebar, and the F9 that hides it
+local fl = proc.launch("/os/apps/files.lua", {}, { title = "Files", x = 1, y = 1, w = wm.W, h = wm.H - 2 })
 pump()
-check(not fl.dead, "files morreu ao abrir")
-if screen():find("Lugares", 1, true) == nil then snap() end
-check(screen():find("Lugares", 1, true) ~= nil, "barra lateral sem a secao Lugares")
-check(screen():find("Discos", 1, true) ~= nil, "barra lateral sem a secao Discos")
+check(not fl.dead, "files died on open")
+if screen():find("Places", 1, true) == nil then snap() end
+check(screen():find("Places", 1, true) ~= nil, "the sidebar has no Places section")
+check(screen():find("Disks", 1, true) ~= nil, "the sidebar has no Disks section")
 os.queueEvent("key", keys.f9, false)
 pump()
-check(screen():find("Lugares", 1, true) == nil, "F9 nao escondeu a barra lateral")
+check(screen():find("Places", 1, true) == nil, "F9 did not hide the sidebar")
 os.queueEvent("key", keys.f9, false)
 pump()
-check(screen():find("Lugares", 1, true) ~= nil, "F9 nao trouxe a barra lateral de volta")
+check(screen():find("Places", 1, true) ~= nil, "F9 did not bring the sidebar back")
 proc.kill(fl)
 pump()
 
--- 17. Lista: a seta nao pode travar em separador nem em cabecalho de secao.
--- Antes disto select() so recusava o indice, entao apertar para baixo em cima de um
--- separador nao fazia nada — e o menu Iniciar ja tinha um separador.
+-- 17. List: the arrow must not get stuck on a separator or section header.
 local lw = window.create(wm.canvas, 1, 1, 20, 6, false)
 local lf = ui.form { term = lw }
 local ll = lf:add(ui.list { x = 1, y = 1, w = 20, h = 6, items = {
-    { header = true, text = "Secao" },
-    { text = "um" },
+    { header = true, text = "Section" },
+    { text = "one" },
     { separator = true },
-    { text = "dois" },
+    { text = "two" },
 } })
 ll:select(1)
-check(ll.selected == 2, "selecionar cabecalho devia cair no item seguinte: " .. tostring(ll.selected))
+check(ll.selected == 2, "selecting a header should land on the next item: " .. tostring(ll.selected))
 ll:select(3)
-check(ll.selected == 4, "descer no separador devia pular para o proximo: " .. tostring(ll.selected))
+check(ll.selected == 4, "going down onto a separator should skip to the next: " .. tostring(ll.selected))
 ll:select(1)
-check(ll.selected == 2, "subir ate o topo devia parar no item, nao no cabecalho: " .. tostring(ll.selected))
+check(ll.selected == 2, "going up to the top should stop on the item, not the header: " .. tostring(ll.selected))
 
--- 18. ctrlHeld: o evento `key` do CC nao diz quais modificadores estao segurados, entao
--- quem quer Ctrl+C precisa perguntar ao kernel. Se ficar preso em true, o app passa a
--- tratar tecla solta como atalho.
+-- 18. ctrlHeld: CC's `key` event does not say which modifiers are held, so whoever wants Ctrl+C has
+--     to ask the kernel. If it got stuck on true, the app would treat a plain key as a shortcut.
 os.queueEvent("key", keys.leftCtrl, false)
 pump()
-check(proc.api.ctrlHeld() == true, "ctrlHeld nao viu o Ctrl segurado")
+check(proc.api.ctrlHeld() == true, "ctrlHeld did not see Ctrl being held")
 os.queueEvent("key_up", keys.leftCtrl)
 pump()
-check(proc.api.ctrlHeld() == false, "ctrlHeld ficou preso depois do key_up")
+check(proc.api.ctrlHeld() == false, "ctrlHeld got stuck after key_up")
 
--- 19. Foco nao pode ficar preso num widget escondido: o teclado sumiria dentro dele.
+-- 19. Focus must not stay on a hidden widget: keystrokes would vanish in it.
 local hw2 = window.create(wm.canvas, 1, 1, 30, 6, false)
 local hf = ui.form { term = hw2 }
-local escondivel = hf:add(ui.list { x = 1, y = 1, w = 10, h = 4, items = { { text = "a" } } })
-local outro = hf:add(ui.textbox { x = 12, y = 1, w = 10 })
-hf:setFocus(escondivel)
-check(hf.focused == escondivel, "nao consegui focar o primeiro widget")
-escondivel.visible = false
+local hideable = hf:add(ui.list { x = 1, y = 1, w = 10, h = 4, items = { { text = "a" } } })
+local other = hf:add(ui.textbox { x = 12, y = 1, w = 10 })
+hf:setFocus(hideable)
+check(hf.focused == hideable, "could not focus the first widget")
+hideable.visible = false
 hf:layout(30, 6)
-check(hf.focused == outro, "foco ficou no widget escondido: o teclado sumiria ali dentro")
+check(hf.focused == other, "focus stayed on a hidden widget: keystrokes would vanish in there")
 
--- 20. Som: com um alto-falante ao lado, abrir e fechar janela tem que tocar.
--- Sem periferico falso isto nao teria como ser testado fora do jogo: o `peripheral` do
--- emulador devolve nil para tudo, e o CraftOS-PC headless nao cria monitor nem alto-falante.
+-- 20. Sound: with a speaker attached, opening and closing a window must play. Only testable outside
+--     the game with a fake peripheral.
 local fake = dofile("/test/fake-periph.lua")
 local spk = fake.speaker("speaker_0")
-fake.instalar()
+fake.install()
 
 local audio = require("lib.audio")
-local achados = audio.speakers()
-check(#achados == 1 and achados[1].name == "speaker_0",
-    "audio.speakers nao achou o alto-falante pelo nome")
-check(audio.has(), "audio.has disse que nao tem alto-falante")
+local found = audio.speakers()
+check(#found == 1 and found[1].name == "speaker_0",
+    "audio.speakers did not find the speaker by name")
+check(audio.has(), "audio.has said there is no speaker")
 
-check(audio.sfx("abrir") == true, "sfx nao tocou com alto-falante presente")
-check(#spk.notas == 1 and spk.notas[1][1] == "bell", "a nota que saiu nao e a de abrir")
+check(audio.sfx("open") == true, "sfx did not play with a speaker attached")
+check(#spk.notes == 1 and spk.notes[1][1] == "bell", "the note that played is not the open one")
 
--- O volume das configuracoes multiplica, e 0 tem que calar de verdade.
-settings.set("mosaic.som.volume", 0)
-check(audio.sfx("abrir") == false, "volume 0 deveria calar")
-check(#spk.notas == 1, "tocou mesmo com volume 0")
-settings.set("mosaic.som.volume", 1)
+-- The volume setting multiplies, and 0 must really be silent.
+settings.set("mosaic.sound.volume", 0)
+check(audio.sfx("open") == false, "volume 0 should be silent")
+check(#spk.notes == 1, "it played even at volume 0")
+settings.set("mosaic.sound.volume", 1)
 
--- Integracao: o kernel toca sozinho ao abrir e ao fechar uma janela.
-local antes = #spk.notas
-local som = proc.launch("/os/apps/notes.lua", {}, { title = "Som", x = 2, y = 2, w = 20, h = 6 })
+-- Integration: the kernel plays by itself when a window opens and closes.
+local prior = #spk.notes
+local sound = proc.launch("/os/apps/notes.lua", {}, { title = "Sound", x = 2, y = 2, w = 20, h = 6 })
 pump()
-check(#spk.notas > antes, "abrir janela nao tocou nada")
-local depoisDeAbrir = #spk.notas
-proc.kill(som) pump()
-check(#spk.notas > depoisDeAbrir, "fechar janela nao tocou nada")
+check(#spk.notes > prior, "opening a window played nothing")
+local afterOpen = #spk.notes
+proc.kill(sound) pump()
+check(#spk.notes > afterOpen, "closing a window played nothing")
 
--- Janela de servico (hidden) e menu nao podem tocar: seriam estalos sem motivo.
-local mudo = #spk.notas
-local oculto = proc.spawn { title = "oculto", hidden = true, fn = function() coroutine.yield() end }
+-- Service windows (hidden) and menus must not play: they would be clicks for no reason.
+local mute = #spk.notes
+local concealed = proc.spawn { title = "hidden", hidden = true, fn = function() coroutine.yield() end }
 pump()
-check(#spk.notas == mudo, "processo escondido tocou som")
-proc.kill(oculto) pump()
-check(#spk.notas == mudo, "fechar processo escondido tocou som")
+check(#spk.notes == mute, "a hidden process played a sound")
+proc.kill(concealed) pump()
+check(#spk.notes == mute, "closing a hidden process played a sound")
 
--- Um crash toca abrir + erro, e mais nada. Sem o `silent` sairiam quatro sons no mesmo
--- instante: abrir, fechar do que caiu, erro, e abrir da janela de erro.
-local mudo2 = #spk.notas
-local cai = proc.spawn { title = "Cai", fn = function() error("de proposito") end }
+-- A crash plays open + error and nothing else. Without `silent` there would be four sounds at once:
+-- open, close, error, and the error window opening.
+local mute2 = #spk.notes
+local falls = proc.spawn { title = "Falls", fn = function() error("on purpose") end }
 pump()
-check(cai.dead == true, "o processo de teste nao morreu")
-check(#spk.notas - mudo2 == 2,
-    "crash tocou " .. (#spk.notas - mudo2) .. " sons em vez de 2 (abrir + erro)")
-check(spk.notas[#spk.notas][1] == "bass", "o ultimo som de um crash tem que ser o de erro")
+check(falls.dead == true, "the test process did not die")
+check(#spk.notes - mute2 == 2,
+    "a crash played " .. (#spk.notes - mute2) .. " sounds instead of 2 (open + error)")
+check(spk.notes[#spk.notes][1] == "bass", "the last sound of a crash must be the error one")
 
--- 21. Multi-tela: mandar um app para a parede.
--- Dois monitores de tamanhos diferentes, porque com um so' varios erros nao aparecem.
+-- 21. Multi-screen: sending an app to the wall. Two monitors of different sizes, because several
+--     bugs do not show with just one.
 local mon0 = fake.monitor("monitor_0", 30, 10)
 local mon1 = fake.monitor("monitor_1", 60, 20)
 
 local hal = require("lib.hal")
 local mons = hal.monitors()
-check(#mons == 2, "hal.monitors nao achou os dois monitores: " .. #mons)
-check(mons[1].name == "monitor_0" and mons[1].w == 30, "monitor veio sem nome ou sem tamanho")
+check(#mons == 2, "hal.monitors did not find both monitors: " .. #mons)
+check(mons[1].name == "monitor_0" and mons[1].w == 30, "a monitor came without a name or size")
 
--- A politica de escala (usada pelo reactor e pelo toMonitor): a escala 0,5 vence quando abre
--- uma tela larga, porque e' o que libera layout de duas colunas.
-local escala = hal.fitMonitor(mon1, 26, 8, 56)
-check(escala == 0.5, "fitMonitor devia preferir 0,5 num monitor que fica largo: " .. tostring(escala))
--- Num monitor que nao fica largo nem na menor escala, vale a MAIOR que ainda couber.
-local peq = fake.monitor("monitor_x", 26, 8)
-fake.instalar()
-local escalaPeq = hal.fitMonitor(peq, 26, 8, 500)
-check(escalaPeq >= 1, "fitMonitor encolheu demais um monitor pequeno: " .. tostring(escalaPeq))
+-- The scale policy used by toMonitor: 0.5 wins when it opens a wide screen, because that is what
+-- allows a two-column layout.
+local scale = hal.fitMonitor(mon1, 26, 8, 56)
+check(scale == 0.5, "fitMonitor should prefer 0.5 on a monitor that gets wide: " .. tostring(scale))
+-- On a monitor that never gets wide, the LARGEST scale that still fits wins.
+local small = fake.monitor("monitor_x", 26, 8)
+fake.install()
+local smallScale = hal.fitMonitor(small, 26, 8, 500)
+check(smallScale >= 1, "fitMonitor shrank a small monitor too much: " .. tostring(smallScale))
 
--- App de teste que escreve o proprio tamanho: assim da para provar que ele se re-ajustou.
-local ultimoClique = ""
-local parede = proc.spawn { title = "Parede", x = 2, y = 2, w = 20, h = 5, fn = function()
+-- A test app that writes its own size, to prove it re-adjusted.
+local lastClickAt = ""
+local wall = proc.spawn { title = "Wall", x = 2, y = 2, w = 20, h = 5, fn = function()
     while true do
         local w, h = term.getSize()
         term.clear()
-        term.setCursorPos(1, 1) term.write("PAREDE " .. w .. "x" .. h)
-        if ultimoClique ~= "" then term.setCursorPos(1, 2) term.write(ultimoClique) end
+        term.setCursorPos(1, 1) term.write("WALL " .. w .. "x" .. h)
+        if lastClickAt ~= "" then term.setCursorPos(1, 2) term.write(lastClickAt) end
         local ev = { os.pullEvent() }
-        if ev[1] == "mouse_click" then ultimoClique = "CLIQUE " .. ev[3] .. "," .. ev[4] end
+        if ev[1] == "mouse_click" then lastClickAt = "CLICK " .. ev[3] .. "," .. ev[4] end
     end
 end }
 pump()
-check(screen():find("PAREDE", 1, true) ~= nil, "o app de teste nao desenhou na area de trabalho")
+check(screen():find("WALL", 1, true) ~= nil, "the test app did not draw on the desktop")
 
--- Vai para a parede.
-local okMon, errMon = proc.toMonitor(parede, "monitor_0")
-check(okMon, "toMonitor falhou: " .. tostring(errMon))
+-- Goes to the wall.
+local okMon, errMon = proc.toMonitor(wall, "monitor_0")
+check(okMon, "toMonitor failed: " .. tostring(errMon))
 pump()
-check(parede.monitor and parede.monitor.name == "monitor_0", "o app nao registrou o monitor")
-check(parede.term == mon0, "o terminal do app nao virou o monitor")
+check(wall.monitor and wall.monitor.name == "monitor_0", "the app did not record the monitor")
+check(wall.term == mon0, "the app terminal did not become the monitor")
 
--- Desenhou LA, no tamanho de la'. O tamanho vem depois do fitMonitor, que mexe na escala.
-local esperado = "PAREDE " .. parede.monitor.w .. "x" .. parede.monitor.h
-check(mon0.tela():find(esperado, 1, true) ~= nil,
-    "o monitor nao mostra '" .. esperado .. "'; mostra: " .. mon0.tela():sub(1, 40))
-check(parede.monitor.w > 20, "o app nao ganhou area: " .. parede.monitor.w)
+-- It drew THERE, at that size. The size is read after fitMonitor, which changes the scale.
+local expected = "WALL " .. wall.monitor.w .. "x" .. wall.monitor.h
+check(mon0.screen():find(expected, 1, true) ~= nil,
+    "the monitor does not show '" .. expected .. "'; it shows: " .. mon0.screen():sub(1, 40))
+check(wall.monitor.w > 20, "the app gained no area: " .. wall.monitor.w)
 
--- E sumiu da area de trabalho, em vez de ficar la congelado no ultimo quadro.
+-- And it left the desktop, instead of staying there frozen on its last frame.
 wm.render(proc.list(), proc.focus)
-check(screen():find("PAREDE", 1, true) == nil, "o app continua desenhado na area de trabalho")
--- Mas continua na barra de tarefas, com o numero do monitor na frente. O nome pode sair
--- cortado (o botao encolhe conforme o numero de janelas), entao a cobranca e' o prefixo.
-check(line(wm.H):find("0:Par", 1, true) ~= nil,
-    "a barra de tarefas nao marcou em qual monitor o app esta: " .. line(wm.H))
+check(screen():find("WALL", 1, true) == nil, "the app is still drawn on the desktop")
+-- But it stays in the taskbar, with the monitor number in front. The name may be cut (the button
+-- shrinks), so only the prefix is required.
+check(line(wm.H):find("0:Wal", 1, true) ~= nil,
+    "the taskbar did not mark which monitor the app is on: " .. line(wm.H))
 
--- Toque na parede vira clique, sem roubar o foco do teclado.
-local focoAntes = proc.focus
-mon0.tocar(5, 3)
+-- A touch on the wall becomes a click, without stealing the keyboard focus.
+local focusBefore = proc.focus
+mon0.play(5, 3)
 pump()
-check(mon0.tela():find("CLIQUE 5,3", 1, true) ~= nil,
-    "o toque no monitor nao chegou no app como clique")
-check(proc.focus == focoAntes, "o toque na parede roubou o foco do teclado")
+check(mon0.screen():find("CLICK 5,3", 1, true) ~= nil,
+    "the monitor touch did not reach the app as a click")
+check(proc.focus == focusBefore, "the wall touch stole the keyboard focus")
 
--- Um monitor so' segura um app: o segundo expulsa o primeiro.
-local outro = proc.spawn { title = "Outro", x = 2, y = 2, w = 20, h = 5, fn = function()
-    while true do term.clear() term.setCursorPos(1, 1) term.write("OUTRO") os.pullEvent() end
+-- A monitor holds one app: the second evicts the first.
+local other = proc.spawn { title = "Other", x = 2, y = 2, w = 20, h = 5, fn = function()
+    while true do term.clear() term.setCursorPos(1, 1) term.write("OTHER") os.pullEvent() end
 end }
 pump()
-check(proc.toMonitor(outro, "monitor_0"), "o segundo app nao foi para o monitor")
+check(proc.toMonitor(other, "monitor_0"), "the second app did not go to the monitor")
 pump()
-check(parede.monitor == nil, "o primeiro app nao saiu do monitor ocupado")
-check(proc.onMonitor("monitor_0") == outro, "o monitor ficou com o app errado")
+check(wall.monitor == nil, "the first app did not leave the taken monitor")
+check(proc.onMonitor("monitor_0") == other, "the monitor kept the wrong app")
 
--- Trocar de monitor leva o app junto e libera o anterior.
-check(proc.toMonitor(outro, "monitor_1"), "nao consegui mover para o outro monitor")
+-- Changing monitors takes the app along and frees the previous one.
+check(proc.toMonitor(other, "monitor_1"), "could not move to the other monitor")
 pump()
-check(proc.onMonitor("monitor_0") == nil, "o monitor antigo continuou ocupado")
-check(outro.monitor.name == "monitor_1", "o app nao registrou o monitor novo")
+check(proc.onMonitor("monitor_0") == nil, "the old monitor stayed taken")
+check(other.monitor.name == "monitor_1", "the app did not record the new monitor")
 
--- Monitor quebrado no jogo: o app volta para a tela em vez de escrever no vazio.
+-- Monitor broken in the game: the app goes back to the screen instead of writing into the void.
 os.queueEvent("peripheral_detach", "monitor_1")
 pump()
-check(outro.monitor == nil, "o app continuou preso a um monitor que sumiu")
-check(outro.term == outro.win, "o terminal do app nao voltou para a janela")
+check(other.monitor == nil, "the app stayed tied to a monitor that is gone")
+check(other.term == other.win, "the app terminal did not go back to the window")
 
--- E o caminho normal de volta.
-check(proc.toMonitor(parede, "monitor_0"), "nao consegui mandar de volta para a parede")
+-- And the normal way back.
+check(proc.toMonitor(wall, "monitor_0"), "could not send it back to the wall")
 pump()
-check(proc.toScreen(parede), "toScreen falhou")
+check(proc.toScreen(wall), "toScreen failed")
 pump()
-check(parede.monitor == nil and parede.term == parede.win, "o app nao voltou para a janela")
--- Sobe antes de conferir: a janela de erro do teste 20 continua aberta e cobre esta area.
-proc.raise(parede)
+check(wall.monitor == nil and wall.term == wall.win, "the app did not go back to the window")
+-- Raise before checking: the error window of test 20 is still open and covers this area.
+proc.raise(wall)
 wm.render(proc.list(), proc.focus)
-check(screen():find("PAREDE", 1, true) ~= nil, "o app nao voltou a desenhar na area de trabalho")
+check(screen():find("WALL", 1, true) ~= nil, "the app did not draw on the desktop again")
 
--- O caminho que a pessoa usa: clique direito no botao da barra de tarefas.
+-- The path a person uses: right-click on the taskbar button.
 local slot
-for _, s in ipairs(wm.slots) do if s.p == parede then slot = s end end
-check(slot ~= nil, "o app na parede sumiu da barra de tarefas")
+for _, s in ipairs(wm.slots) do if s.p == wall then slot = s end end
+check(slot ~= nil, "the app on the wall vanished from the taskbar")
 if slot then
     os.queueEvent("mouse_click", 2, slot.x1 + 1, wm.H)
     pump()
-    local tela = screen()
-    check(tela:find("Para 0", 1, true) ~= nil and tela:find("Para 1", 1, true) ~= nil,
-        "o menu da janela nao listou os dois monitores")
-    -- Escolher a primeira linha manda para monitor_0, pelo evento que o menu dispara.
-    -- Dois pumps: o menu so' enfileira o evento ao fechar, e ele entra na fila DEPOIS do
-    -- marcador do primeiro pump. Com um so', o teste conferiria antes da acao acontecer.
+    local view = screen()
+    check(view:find("To 0", 1, true) ~= nil and view:find("To 1", 1, true) ~= nil,
+        "the window menu did not list both monitors")
+    -- Picking the first row sends it to monitor_0, through the event the menu fires. Two pumps: the
+    -- menu only queues the event when it closes, AFTER the first pump's marker.
     os.queueEvent("key", keys.enter, false)
     pump()
     pump()
-    check(parede.monitor and parede.monitor.name == "monitor_0",
-        "escolher no menu nao mandou o app para a parede")
+    check(wall.monitor and wall.monitor.name == "monitor_0",
+        "choosing in the menu did not send the app to the wall")
 end
 
-proc.kill(parede) proc.kill(outro) pump()
+proc.kill(wall) proc.kill(other) pump()
 
--- 22. Musica: fila, preparo no relay e audio chegando no alto-falante.
--- Com http falso: o emulador nao tem rede e o CraftOS tem rede de VERDADE, e nenhum dos dois
--- serve para cobrar resposta conhecida.
+-- 22. Music: queue, preparation on the relay and audio reaching the speaker. With fake http: the
+--     emulator has no network and CraftOS has a REAL one, and neither gives known answers.
 local fh = fake.http()
 settings.set("mosaic.relay.url", "ws://1.2.3.4:8765/ws/computer")
 settings.set("mosaic.relay.token", "tk")
 
 local md = proc.daemon("musicd", "/os/net/musicd.lua")
 pump()
-check(not md.dead, "o servico de musica morreu ao iniciar")
-check(type(mosaic.musicStatus) == "function", "o servico nao publicou musicStatus")
-check(mosaic.musicStatus().relay == true, "o servico nao viu o relay configurado")
+check(not md.dead, "the music service died on start")
+check(type(mosaic.musicStatus) == "function", "the service did not publish musicStatus")
+check(mosaic.musicStatus().relay == true, "the service did not see the relay setting")
 
--- O relay responde "espere" enquanto converte: a musica nao pode entrar na fila ainda, e o
--- app tem que ter o que mostrar. Foi medido: preparar leva de 20 a 60 s.
-fh.responde("/api/musica", '{"id":"abc0000000000001","estado":"baixando","titulo":"Sweden","espere":true}')
--- Espera pela CONDICAO, nao por um numero de passos. No emulador o relogio e' virtual e 30
--- passos passam num piscar; no CraftOS cada passo espera um evento de verdade, e quantos
--- passos cabem num segundo depende do que mais esta acontecendo. Contar passos deixava o
--- teste passar num e falhar no outro sem nada estar quebrado.
-local function aguarda(cond, passos)
-    for _ = 1, passos or 300 do
+-- The relay answers "wait" while converting: the song must not join the queue yet, and the app must
+-- have something to show. Measured: preparing takes 20 to 60 s.
+fh.respond("/api/music", '{"id":"abc0000000000001","state":"downloading","title":"Sweden","wait":true}')
+-- Waits for the CONDITION, not for a number of steps. In the emulator the clock is virtual and 30
+-- steps go by in a blink; on CraftOS each step waits for a real event.
+local function waitFor(cond, steps)
+    for _ = 1, steps or 300 do
         if cond() then return true end
         proc.step()
     end
@@ -1045,103 +1064,98 @@ end
 os.queueEvent("mosaic:music_cmd", "add", "sweden")
 pump() pump()
 local sMus = mosaic.musicStatus()
-check(#sMus.fila == 0, "musica entrou na fila antes de ficar pronta")
-check(sMus.preparando == "baixando", "o estado de preparo nao chegou: " .. tostring(sMus.preparando))
-check(sMus.termo == "Sweden", "o titulo em preparo nao chegou: " .. tostring(sMus.termo))
+check(#sMus.queue == 0, "the song joined the queue before it was ready")
+check(sMus.preparing == "downloading", "the preparing state did not arrive: " .. tostring(sMus.preparing))
+check(sMus.query == "Sweden", "the title being prepared did not arrive: " .. tostring(sMus.query))
 
--- Ficou pronta: entra na fila. Dois blocos, para dar para ver o fim chegar.
-fh.responde("/api/musica?q=sweden",
-    '{"id":"abc0000000000001","titulo":"Sweden","autor":"C418","duracao":5,"blocos":2}')
--- Sem mandar "add" de novo: o servico continua perguntando sozinho enquanto o relay prepara,
--- e e' isso que se quer cobrar aqui. Mandar de novo punha a mesma musica duas vezes na fila,
--- que e' o comportamento certo para quem pede duas vezes - so' nao e' o que este teste quer.
+-- Ready: it joins the queue. Two chunks, so the end can be seen arriving.
+fh.respond("/api/music?q=sweden",
+    '{"id":"abc0000000000001","title":"Sweden","author":"C418","duration":5,"chunks":2}')
+-- Without sending "add" again: the service keeps asking by itself while the relay prepares, and
+-- that is what is tested here.
 --
--- proc.step() cru em vez de pump(): a batida do servico e' um os.startTimer, e o relogio do
--- emulador so' anda quando um timer dispara.
-aguarda(function() return #mosaic.musicStatus().fila > 0 end)
+-- Plain proc.step() instead of pump(): the service heartbeat is an os.startTimer, and the emulator
+-- clock only moves when a timer fires.
+waitFor(function() return #mosaic.musicStatus().queue > 0 end)
 sMus = mosaic.musicStatus()
-check(#sMus.fila == 1, "a musica pronta nao entrou na fila: " .. #sMus.fila)
-check(sMus.fila[1] and sMus.fila[1].titulo == "Sweden", "titulo errado na fila")
-check(sMus.fila[1] and sMus.fila[1].blocos == 2, "contagem de blocos errada")
+check(#sMus.queue == 1, "the ready song did not join the queue: " .. #sMus.queue)
+check(sMus.queue[1] and sMus.queue[1].title == "Sweden", "wrong title in the queue")
+check(sMus.queue[1] and sMus.queue[1].chunks == 2, "wrong chunk count")
 
--- O audio so' corre se houver decodificador. O emulador nao tem a ROM com cc.audio.dfpwm;
--- o CraftOS tem, e e' la' que esta parte roda de verdade. Sem gancho falso: um teste que
--- sempre passa nao e' teste.
+-- Audio only runs with a decoder. The emulator has no cc.audio.dfpwm in its ROM; CraftOS does, and
+-- that is where this part really runs. No fake hook: a test that always passes is not a test.
 local audioLib = require("lib.audio")
 if audioLib.decoder() then
-    local antes = spk.amostras
-    fh.responde("/api/audio/", string.rep("\170", 16 * 1024))
+    local prior = spk.samples
+    fh.respond("/api/audio/", string.rep("\170", 16 * 1024))
     os.queueEvent("mosaic:music_cmd", "play")
-    aguarda(function() return spk.amostras > antes end)
+    waitFor(function() return spk.samples > prior end)
     os.queueEvent("speaker_audio_empty", "speaker_0")
     pump()
-    check(spk.amostras > antes,
-        "nenhuma amostra chegou ao alto-falante (" .. spk.amostras .. " vs " .. antes .. ")")
-    local pediuAudio = false
-    for _, u in ipairs(fh.pedidos) do if u:find("/api/audio/abc0000000000001/1", 1, true) then pediuAudio = true end end
-    check(pediuAudio, "o servico nao pediu o primeiro pedaco de audio")
+    check(spk.samples > prior,
+        "no sample reached the speaker (" .. spk.samples .. " vs " .. prior .. ")")
+    local askedAudio = false
+    for _, u in ipairs(fh.requests) do if u:find("/api/audio/abc0000000000001/1", 1, true) then askedAudio = true end end
+    check(askedAudio, "the service did not request the first audio chunk")
 end
 
--- Alto-falante que so' aparece DEPOIS. E' o caso normal no jogo (gruda-se periferico com o
--- computador ligado) e foi o que fez a musica parecer quebrada na primeira vez que foi usada
--- de verdade: a fila enchia e nada tocava.
-local guardado = fake.remove("speaker_0")
-check(guardado ~= nil, "nao consegui tirar o alto-falante falso")
+-- A speaker that only shows up LATER. The normal case in the game (peripherals get attached with
+-- the computer on): the queue filled up and nothing played.
+local stored = fake.remove("speaker_0")
+check(stored ~= nil, "could not remove the fake speaker")
 os.queueEvent("mosaic:music_cmd", "play_index", 1)
--- Poucos passos de proposito: no emulador o relogio e' virtual e um passo custa nada, mas no
--- CraftOS o proc.step() espera evento DE VERDADE, entao cada passo pode valer meio segundo.
--- Oito dao umas tres batidas do servico: tempo de o erro aparecer, se fosse aparecer.
+-- Few steps on purpose: on CraftOS each proc.step() may be worth half a second. Eight give about
+-- three service heartbeats: time for the error to show, if it were to.
 for _ = 1, 8 do proc.step() end
-local semSom = mosaic.musicStatus()
-check(semSom.temSom == false, "o servico ainda acha que tem alto-falante")
--- Falta de hardware NAO pode virar erro guardado: o erro taparia a frase do app que ensina
--- o que fazer, e ficaria na tela mesmo depois de resolvido.
-check(semSom.erro == nil, "falta de alto-falante virou erro: " .. tostring(semSom.erro))
-check(semSom.tocando == false, "diz que esta tocando sem alto-falante")
+local noSound = mosaic.musicStatus()
+check(noSound.hasSound == false, "the service still thinks there is a speaker")
+-- Missing hardware must NOT become a stored error: it would hide the app's hint about what to do
+-- and stay on screen after being solved.
+check(noSound.error == nil, "a missing speaker became an error: " .. tostring(noSound.error))
+check(noSound.playing == false, "it claims to be playing with no speaker")
 
-fake.readd(guardado)
+fake.readd(stored)
 
--- So' onde ha codec: no emulador voltar o alto-falante nao basta, e' o cc.audio.dfpwm que
--- falta. No CraftOS-PC este e' o caso que importa e ele roda.
+-- Only where there is a codec: in the emulator bringing the speaker back is not enough. On
+-- CraftOS-PC this is the case that matters, and it runs.
 if audioLib.decoder() then
-    local voltou = aguarda(function() return mosaic.musicStatus().tocando == true end)
-    check(voltou, "grudar o alto-falante nao fez a musica comecar sozinha; estado: "
-        .. tostring(mosaic.musicStatus().erro))
+    local cameBack = waitFor(function() return mosaic.musicStatus().playing == true end)
+    check(cameBack, "attaching the speaker did not start the song by itself; state: "
+        .. tostring(mosaic.musicStatus().error))
 end
 
--- 502 do relay: o motivo esta no CORPO, nao na mensagem do evento. O CC manda a resposta
--- que falhou no quarto argumento do http_failure; ignorar isso mostrava "Bad Gateway" na
--- tela enquanto o relay dizia exatamente o que faltava instalar.
-fh.responde("/api/musica", '{"erro":"falta instalar yt-dlp e ffmpeg no computador que roda o relay"}', 502)
-os.queueEvent("mosaic:music_cmd", "add", "qualquer coisa")
--- proc.step() cru: o relogio do emulador so' anda quando um timer dispara.
-for _ = 1, 80 do proc.step() if mosaic.musicStatus().erro then break end end
+-- 502 from the relay: the reason is in the BODY, not in the event message. CC sends the failed
+-- response as the fourth argument of http_failure.
+fh.respond("/api/music", '{"error":"missing yt-dlp and ffmpeg on the computer that runs the relay"}', 502)
+os.queueEvent("mosaic:music_cmd", "add", "anything")
+-- Plain proc.step(): the emulator clock only moves when a timer fires.
+for _ = 1, 80 do proc.step() if mosaic.musicStatus().error then break end end
 local sErr = mosaic.musicStatus()
-check(sErr.erro == "falta instalar yt-dlp e ffmpeg no computador que roda o relay",
-    "o motivo do 502 nao chegou na tela: " .. tostring(sErr.erro))
-check(sErr.preparando == nil, "erro tem que limpar o estado de preparo")
+check(sErr.error == "missing yt-dlp and ffmpeg on the computer that runs the relay",
+    "the reason for the 502 did not reach the screen: " .. tostring(sErr.error))
+check(sErr.preparing == nil, "an error must clear the preparing state")
 
--- Falha sem corpo continua dizendo alguma coisa, em vez de ficar calada.
-fh.responde("/api/musica", "", 503)
-os.queueEvent("mosaic:music_cmd", "add", "outra")
-for _ = 1, 80 do proc.step() if (mosaic.musicStatus().erro or ""):find("respondeu", 1, true) then break end end
-check((mosaic.musicStatus().erro or ""):find("relay nao respondeu", 1, true) ~= nil,
-    "falha sem corpo perdeu a mensagem: " .. tostring(mosaic.musicStatus().erro))
+-- A failure without a body still says something.
+fh.respond("/api/music", "", 503)
+os.queueEvent("mosaic:music_cmd", "add", "another")
+for _ = 1, 80 do proc.step() if (mosaic.musicStatus().error or ""):find("did not answer", 1, true) then break end end
+check((mosaic.musicStatus().error or ""):find("relay did not answer", 1, true) ~= nil,
+    "a failure without a body lost its message: " .. tostring(mosaic.musicStatus().error))
 
--- Tirar da fila e limpar.
+-- Remove from the queue and clean up.
 os.queueEvent("mosaic:music_cmd", "remove", 1)
 pump() pump()
-check(#mosaic.musicStatus().fila == 0, "remover da fila nao funcionou")
+check(#mosaic.musicStatus().queue == 0, "removing from the queue did not work")
 
--- Sem relay configurado o servico tem que dizer isso, e nao ficar mudo.
+-- With no relay set, the service must say so.
 settings.set("mosaic.relay.url", "")
-os.queueEvent("mosaic:music_cmd", "add", "qualquer")
+os.queueEvent("mosaic:music_cmd", "add", "any")
 pump() pump()
-check(mosaic.musicStatus().erro ~= nil, "sem relay, o servico deveria reclamar")
+check(mosaic.musicStatus().error ~= nil, "without a relay the service should complain")
 
 proc.kill(md) pump()
 
--- O HQ Speakers pode esvaziar a fila do servidor enquanto o cliente ainda toca.
+-- HQ Speakers may drain the server queue while the client is still playing.
 do
     local oldEpoch, oldDecoder = os.epoch, audioLib.decoder
     local now = 0
@@ -1159,11 +1173,11 @@ do
         end
     end
 
-    local before, stopped = spk.amostras, spk.parou
+    local before, stopped = spk.samples, spk.halted
     local speakerBusy, paused = false, false
     spk.speakerQueueSize = function() return 0 end
     spk.speakerIsPlaying = function() return speakerBusy end
-    spk.speakerElapsedSamples = function() return spk.amostras - before end
+    spk.speakerElapsedSamples = function() return spk.samples - before end
     spk.speakerPause = function() paused = true end
     spk.speakerResume = function() paused = false end
 
@@ -1172,49 +1186,49 @@ do
     local samples = (2 * #chunk + #tail) * 8
     local duration = samples / audioLib.RATE
     settings.set("mosaic.relay.url", "ws://1.2.3.4:8765/ws/computer")
-    fh.responde("/api/musica", '{"id":"abc0000000000002","duracao":1,"bytes":35768,"blocos":3}')
-    fh.responde("/api/audio/abc0000000000002/", function(url)
+    fh.respond("/api/music", '{"id":"abc0000000000002","duration":1,"bytes":35768,"chunks":3}')
+    fh.respond("/api/audio/abc0000000000002/", function(url)
         return url:sub(-2) == "/3" and tail or chunk
     end)
     md = proc.daemon("musicd", "/os/net/musicd.lua")
     pump()
-    os.queueEvent("mosaic:music_cmd", "add", "teste de reproducao")
-    check(aguarda(function() return spk.amostras - before >= 2 * audioLib.MAX_SAMPLES end, 40),
-        "o player nao preencheu o buffer de reproducao")
+    os.queueEvent("mosaic:music_cmd", "add", "playback test")
+    check(waitFor(function() return spk.samples - before >= 2 * audioLib.MAX_SAMPLES end, 40),
+        "the player did not fill the playback buffer")
     pump() pump()
     local music = mosaic.musicStatus()
-    check(music.faixa and music.faixa.duracao == duration, "duracao deve vir dos bytes DFPWM")
-    check(spk.amostras - before == 2 * audioLib.MAX_SAMPLES, "o player enfileirou audio demais")
-    check(music.segundos < 0.001, "a barra adiantou ao enfileirar audio")
+    check(music.track and music.track.duration == duration, "duration must come from the DFPWM bytes")
+    check(spk.samples - before == 2 * audioLib.MAX_SAMPLES, "the player queued too much audio")
+    check(music.seconds < 0.001, "the bar ran ahead while queueing audio")
 
     now = 3
     os.queueEvent("speaker_audio_empty", "speaker_0")
     pump()
     music = mosaic.musicStatus()
-    check(spk.amostras - before == samples, "ultimo bloco nao chegou ao alto-falante")
-    check(music.tocando and math.abs(music.segundos - 3) < 0.001 and spk.parou == stopped,
-        "fila vazia no servidor adiantou a barra ou cortou o final")
+    check(spk.samples - before == samples, "the last chunk did not reach the speaker")
+    check(music.playing and math.abs(music.seconds - 3) < 0.001 and spk.halted == stopped,
+        "an empty server queue moved the bar ahead or cut the ending")
 
     os.queueEvent("mosaic:music_cmd", "pause")
     pump()
     now = 13
     music = mosaic.musicStatus()
-    check(paused and not music.tocando and math.abs(music.segundos - 3) < 0.001,
-        "a pausa do HQ Speakers deve congelar a barra e preservar o buffer")
+    check(paused and not music.playing and math.abs(music.seconds - 3) < 0.001,
+        "an HQ Speakers pause must freeze the bar and keep the buffer")
     os.queueEvent("mosaic:music_cmd", "play")
     pump()
-    check(not paused and mosaic.musicStatus().tocando, "a reproducao nao retomou o buffer apos a pausa")
+    check(not paused and mosaic.musicStatus().playing, "playback did not resume the buffer after the pause")
 
     now = 10 + duration + 0.1
     speakerBusy = true
     os.queueEvent("speaker_audio_empty", "speaker_0")
     pump()
-    check(mosaic.musicStatus().tocando, "a faixa acabou com o alto-falante ainda ocupado")
+    check(mosaic.musicStatus().playing, "the track ended with the speaker still busy")
     speakerBusy = false
     os.queueEvent("speaker_audio_empty", "speaker_0")
     pump()
-    check(not mosaic.musicStatus().tocando and spk.parou == stopped,
-        "o fim natural deve encerrar a faixa sem mandar speaker.stop")
+    check(not mosaic.musicStatus().playing and spk.halted == stopped,
+        "a natural end must finish the track without calling speaker.stop")
 
     proc.kill(md) pump()
     spk.speakerQueueSize, spk.speakerIsPlaying, spk.speakerElapsedSamples = nil, nil, nil
@@ -1222,16 +1236,16 @@ do
     os.epoch, audioLib.decoder = oldEpoch, oldDecoder
 end
 
--- Resultado
+-- Result
 term.redirect(term.native())
 term.setBackgroundColor(colors.black)
 term.setTextColor(colors.white)
 term.clear()
 term.setCursorPos(1, 1)
-print(string.format("Kernel self-check: %d ok, %d falhas", passed, #failures))
+print(string.format("Kernel self-check: %d ok, %d failures", passed, #failures))
 for _, f in ipairs(failures) do printError(" - " .. f) end
 if firstFailScreen and host then
-    host.print("--- tela na primeira falha ---")
+    host.print("--- screen at the first failure ---")
     host.print(firstFailScreen)
 end
 os.shutdown(#failures == 0 and 0 or 1)

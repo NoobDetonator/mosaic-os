@@ -1,21 +1,21 @@
--- Icones em alta densidade. Cada icone e um .nfp de 12x12 em /os/share/icons, onde cada pixel
--- do arquivo vale um SUB-pixel: 12x12 sub-pixels = 6 x 4 celulas na tela.
+-- High-density icons. Each icon is a 12x12 .nfp in /os/share/icons, where each file pixel is a
+-- SUB-pixel: 12x12 sub-pixels = 6 x 4 cells on screen.
 --
 --   local icons = mosaic.lib("icons")
 --   icons.draw(term.current(), "files", 2, 3, theme.desktopBg)
 --
--- O fundo entra no cache porque uma celula de sub-pixel so aceita duas cores: o transparente
--- do arquivo tem que virar a cor de tras na hora de montar o canvas, nao na hora de desenhar.
+-- The background is part of the cache because a sub-pixel cell only takes two colours: the file's
+-- transparency must become the colour behind it when the canvas is built.
 local pixel = require("lib.pixel")
 
 local icons = {}
 icons.DIR = "/os/share/icons"
-icons.COLS, icons.ROWS = 6, 4        -- em celulas
+icons.COLS, icons.ROWS = 6, 4        -- in cells
 icons.FALLBACK = "app"
 
 local cache = {}
 
--- Nome com barra e' o caminho de um .nfp: o icone que veio junto com um programa.
+-- A name with a slash is the path of a .nfp: the icon that came with a program.
 function icons.path(name)
     if tostring(name):find("/", 1, true) then return name end
     return icons.DIR .. "/" .. tostring(name) .. ".nfp"
@@ -25,7 +25,7 @@ function icons.exists(name)
     return fs.exists(icons.path(name))
 end
 
--- Devolve o canvas do icone, ou nil se nao houver arquivo.
+-- Returns the icon canvas, or nil if there is no file.
 function icons.get(name, bg)
     if not name then return nil end
     bg = bg or colors.black
@@ -40,12 +40,12 @@ function icons.get(name, bg)
     local ok, img = pcall(paintutils.loadImage, path)
     if not ok or type(img) ~= "table" or #img == 0 then cache[key] = false return nil end
     local canvas = pixel.fromImage(img, icons.COLS, icons.ROWS, bg)
-    canvas:toBlit()                  -- congela agora: icone nao muda mais
+    canvas:toBlit()                  -- freeze now: an icon never changes
     cache[key] = canvas
     return canvas
 end
 
--- Desenha em (x, y) medido em CELULAS. Devolve true se desenhou.
+-- Draws at (x, y) measured in CELLS. Returns true if it drew.
 function icons.draw(t, name, x, y, bg)
     local canvas = icons.get(name, bg) or icons.get(icons.FALLBACK, bg)
     if not canvas then return false end
@@ -56,15 +56,15 @@ end
 function icons.clearCache() cache = {} end
 
 function icons.demo()
-    assert(icons.COLS * 2 == 12 and icons.ROWS * 3 == 12, "grade do icone deveria dar 12x12 sub-pixels")
+    assert(icons.COLS * 2 == 12 and icons.ROWS * 3 == 12, "the icon grid should give 12x12 sub-pixels")
     if icons.exists("app") then
         local c = icons.get("app", colors.black)
-        assert(c, "icone de reserva nao carregou")
-        assert(c.cols == icons.COLS and c.rows == icons.ROWS, "canvas do icone com tamanho errado")
-        assert(icons.get("app", colors.black) == c, "o cache do icone nao guardou")
-        assert(icons.get("app", colors.white) ~= c, "o fundo tem de fazer parte da chave do cache")
+        assert(c, "the fallback icon did not load")
+        assert(c.cols == icons.COLS and c.rows == icons.ROWS, "icon canvas has the wrong size")
+        assert(icons.get("app", colors.black) == c, "the icon cache did not keep it")
+        assert(icons.get("app", colors.white) ~= c, "the background must be part of the cache key")
     end
-    assert(icons.get("nao-existe-esse-icone", colors.black) == nil, "icone inexistente deveria dar nil")
+    assert(icons.get("no-such-icon", colors.black) == nil, "a missing icon should give nil")
     return true
 end
 

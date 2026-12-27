@@ -1,4 +1,4 @@
--- Utilitarios de texto e numeros. `local s = mosaic.lib("strutil")`
+-- Text and number helpers. `local s = mosaic.lib("strutil")`
 local strutil = {}
 
 function strutil.split(s, sep)
@@ -25,7 +25,7 @@ function strutil.pad(s, w, align)
     return s .. string.rep(" ", space)
 end
 
--- Corta no meio preservando o comeco e o fim: "arquivo...longo.lua"
+-- Cuts in the middle, keeping both ends: "file...long.lua"
 function strutil.ellipsis(s, w)
     s = tostring(s)
     if #s <= w then return s end
@@ -63,7 +63,7 @@ function strutil.bytes(n)
     return string.format("%.1f %s", n, units[i])
 end
 
--- 12345678 -> "12.3M" (para RF, itens, etc)
+-- 12345678 -> "12.3M" (for RF, items, etc)
 function strutil.short(n)
     n = tonumber(n) or 0
     local neg = n < 0
@@ -76,7 +76,7 @@ function strutil.short(n)
     return (neg and "-" or "") .. out
 end
 
--- 3725 segundos -> "1h 2m 5s"
+-- 3725 seconds -> "1h 2m 5s"
 function strutil.duration(secs)
     secs = math.floor(tonumber(secs) or 0)
     local d = math.floor(secs / 86400)
@@ -100,7 +100,7 @@ function strutil.percent(part, total)
     return math.max(0, math.min(100, (tonumber(part) or 0) / total * 100))
 end
 
--- Nome bonito para itens do jogo: "minecraft:iron_ingot" -> "Iron Ingot"
+-- Pretty name for game items: "minecraft:iron_ingot" -> "Iron Ingot"
 function strutil.itemName(id)
     local name = tostring(id):match("[^:]+$") or tostring(id)
     name = name:gsub("_", " ")

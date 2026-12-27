@@ -1,6 +1,6 @@
--- Tocador de musica. A fila e o som moram no servico `musicd`; isto aqui e' so' a cara.
+-- Music player. The queue and the sound live in the `musicd` service; this is only the face.
 --
--- Fechar esta janela nao para a musica, de proposito: quem para e' o botao Parar.
+-- Closing this window does not stop the music, on purpose: the Stop button does.
 local ui = mosaic.ui
 local theme = mosaic.theme
 
@@ -10,131 +10,129 @@ local function status()
     return (mosaic.musicStatus and mosaic.musicStatus()) or nil
 end
 
-local function tempo(seg)
+local function time(seg)
     seg = math.max(0, math.floor(tonumber(seg) or 0))
     return string.format("%d:%02d", math.floor(seg / 60), seg % 60)
 end
 
 local f = ui.form()
 
-local titulo = f:add(ui.label { x = 2, y = 1, w = -2, text = "" })
-local autor = f:add(ui.label { x = 2, y = 2, w = -2, text = "", fg = theme.mutedFg })
-local barraTempo = f:add(ui.progress { x = 2, y = 3, w = -14, value = 0, max = 1 })
--- `right = 0` e nao `x = -11`: x NAO e' chave de ancoragem, e um x negativo desenha fora da
--- tela em silencio.
-local relogio = f:add(ui.label { right = 0, y = 3, w = 11, text = "", fg = theme.mutedFg })
-local recado = f:add(ui.label { x = 2, y = 4, w = -2, text = "", fg = theme.mutedFg })
+local title = f:add(ui.label { x = 2, y = 1, w = -2, text = "" })
+local author = f:add(ui.label { x = 2, y = 2, w = -2, text = "", fg = theme.mutedFg })
+local timeBar = f:add(ui.progress { x = 2, y = 3, w = -14, value = 0, max = 1 })
+-- `right = 0` and not `x = -11`: x is NOT an anchor key, and a negative x silently draws off
+-- screen.
+local clock = f:add(ui.label { right = 0, y = 3, w = 11, text = "", fg = theme.mutedFg })
+local message = f:add(ui.label { x = 2, y = 4, w = -2, text = "", fg = theme.mutedFg })
 
-local botoes = ui.row(f, { bottom = 0, items = {
-    { text = "&Tocar", onClick = function() cmd("play") end },
-    { text = "&Pausar", onClick = function() cmd("pause") end },
-    { text = "&Proxima", alt = true, onClick = function() cmd("next") end },
-    { text = "&Parar", alt = true, onClick = function() cmd("stop") end },
+local buttons = ui.row(f, { bottom = 0, items = {
+    { text = "&Play", onClick = function() cmd("play") end },
+    { text = "Pa&use", onClick = function() cmd("pause") end },
+    { text = "&Next", alt = true, onClick = function() cmd("next") end },
+    { text = "&Stop", alt = true, onClick = function() cmd("stop") end },
 } })
 
-local caixa, lista
+local box, list
 
-local function adicionar()
-    local t = (caixa.text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+local function doAdd()
+    local t = (box.text or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if t == "" then return end
     cmd("add", t)
-    caixa.text = ""
-    caixa.cursor = 1
+    box.text = ""
+    box.cursor = 1
     f.dirty = true
 end
 
-caixa = f:add(ui.textbox {
-    x = 1, w = -13, above = botoes, placeholder = "link ou nome da musica",
-    onEnter = adicionar,
+box = f:add(ui.textbox {
+    x = 1, w = -13, above = buttons, placeholder = "song link or name",
+    onEnter = doAdd,
 })
-f:add(ui.button { text = "&Adicionar", right = 0, above = botoes, onClick = adicionar })
+f:add(ui.button { text = "&Add", right = 0, above = buttons, onClick = doAdd })
 
-lista = f:add(ui.list {
-    x = 1, y = 5, w = "fill", fillTo = caixa, items = {},
-    empty = "A fila esta vazia. Cole um link ou escreva o nome da musica embaixo.",
+list = f:add(ui.list {
+    x = 1, y = 5, w = "fill", fillTo = box, items = {},
+    empty = "The queue is empty. Paste a link or type a song name below.",
     onActivate = function(_, _, idx) cmd("play_index", idx) end,
 })
 
--- Del na lista tira da fila. E' o jeito de mexer na fila sem menu, e menu aqui seria uma
--- janela em cima de uma janela numa tela de 51 colunas.
+-- Del on the list removes from the queue.
 --
--- O onKey original vem da CLASSE List (setas, Enter, PageUp...). Trocar a funcao na
--- instancia sem chamar a de tras mataria a navegacao inteira em silencio.
-local listaOnKey = lista.onKey
-lista.onKey = function(self, code)
+-- The original onKey comes from the List CLASS (arrows, Enter, PageUp...). Replacing it on the
+-- instance without calling the old one would silently kill all navigation.
+local listOnKey = list.onKey
+list.onKey = function(self, code)
     if code == keys.delete then
         if self.selected then cmd("remove", self.selected) end
         return
     end
-    return listaOnKey(self, code)
+    return listOnKey(self, code)
 end
 
-local function atualiza()
+local function refresh()
     local s = status()
     if not s then
-        titulo.text = "Servico de musica parado"
-        recado.text = "Reinicie o computador."
+        title.text = "The music service is stopped"
+        message.text = "Restart the computer."
         f.dirty = true
         return
     end
 
-    local faixa = s.faixa
-    titulo.text = faixa and faixa.titulo or (s.termo and ("Preparando: " .. s.termo) or "Nada tocando")
-    autor.text = faixa and faixa.autor or ""
+    local track = s.track
+    title.text = track and track.title or (s.query and ("Preparing: " .. s.query) or "Nothing playing")
+    author.text = track and track.author or ""
 
-    local dur = (faixa and faixa.duracao or 0)
-    local elapsed = s.segundos or 0
+    local dur = (track and track.duration or 0)
+    local elapsed = s.seconds or 0
     if dur > 0 then elapsed = math.min(elapsed, dur) end
-    barraTempo.max = dur > 0 and dur or 1
-    barraTempo.value = dur > 0 and elapsed or 0
-    relogio.text = faixa and (tempo(elapsed) .. "/" .. tempo(dur)) or ""
+    timeBar.max = dur > 0 and dur or 1
+    timeBar.value = dur > 0 and elapsed or 0
+    clock.text = track and (time(elapsed) .. "/" .. time(dur)) or ""
 
-    -- Um recado so', e o mais urgente primeiro: sem isto a pessoa fica olhando uma tela
-    -- parada sem saber se o problema e' o relay, o alto-falante ou a musica.
-    if s.erro then
-        recado.text = s.erro
+    -- One message only, most urgent first: otherwise people stare at a still screen without knowing
+    -- whether the problem is the relay, the speaker or the song.
+    if s.error then
+        message.text = s.error
     elseif not s.relay then
-        recado.text = "Falta o relay em Config."
-    elseif not s.temSom then
-        -- Diz o que fazer, nao so' o que falta: e' o recado que mais aparece para quem esta
-        -- comecando, e "sem alto-falante" sozinho nao ensina nada.
-        recado.text = #(s.fila or {}) > 0
-            and "Falta o alto-falante. Encoste um e ele toca."
-            or "Encoste um alto-falante no computador."
-    elseif s.preparando then
-        recado.text = "Preparando no relay: " .. tostring(s.preparando) .. "..."
-    elseif s.tocando then
-        recado.text = ""
-    elseif #(s.fila or {}) > 0 then
-        recado.text = "Parado. Tocar continua."
+        message.text = "The relay is not set in Settings."
+    elseif not s.hasSound then
+        -- Says what to do, not just what is missing: this is the message beginners see most.
+        message.text = #(s.queue or {}) > 0
+            and "No speaker. Attach one and it plays."
+            or "Attach a speaker to the computer."
+    elseif s.preparing then
+        message.text = "Preparing on the relay: " .. tostring(s.preparing) .. "..."
+    elseif s.playing then
+        message.text = ""
+    elseif #(s.queue or {}) > 0 then
+        message.text = "Stopped. Play continues."
     else
-        recado.text = "Cole um link ou nome."
+        message.text = "Paste a link or name."
     end
 
-    local itens = {}
-    for i, m in ipairs(s.fila or {}) do
-        local marca = (i == s.atual) and (s.tocando and ">" or "=") or " "
-        itens[#itens + 1] = { text = string.format("%s %d. %s", marca, i, m.titulo or "?") }
+    local items = {}
+    for i, m in ipairs(s.queue or {}) do
+        local mark = (i == s.current) and (s.playing and ">" or "=") or " "
+        items[#items + 1] = { text = string.format("%s %d. %s", mark, i, m.title or "?") }
     end
-    lista.items = itens
-    if lista.selected and lista.selected > #itens then lista.selected = #itens > 0 and #itens or nil end
+    list.items = items
+    if list.selected and list.selected > #items then list.selected = #items > 0 and #items or nil end
     f.dirty = true
 end
 
-local BATIDA = 0.5
-local t = os.startTimer(BATIDA)
+local HEARTBEAT = 0.5
+local t = os.startTimer(HEARTBEAT)
 
 f.onEvent = function(_, ev, a)
     if ev == "mosaic:music_state" then
-        atualiza()
+        refresh()
         return true
     elseif ev == "timer" and a == t then
-        t = os.startTimer(BATIDA)
-        -- Redesenha so' quando a janela esta na frente: o servico continua tocando atras.
-        if mosaic.focused() == mosaic.current() then atualiza() end
+        t = os.startTimer(HEARTBEAT)
+        -- Redraws only while the window is in front: the service keeps playing behind it.
+        if mosaic.focused() == mosaic.current() then refresh() end
         return true
     end
 end
 
-atualiza()
+refresh()
 f:run()

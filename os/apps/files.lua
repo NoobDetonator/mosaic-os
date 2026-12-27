@@ -1,4 +1,4 @@
--- Gerenciador de arquivos.
+-- File manager.
 local ui = mosaic.ui
 local theme = mosaic.theme
 local fsx = mosaic.lib("fsx")
@@ -6,25 +6,25 @@ local strutil = mosaic.lib("strutil")
 local registry = mosaic.require("apps.registry")
 local fileops = mosaic.lib("fileops")
 
-local dir = ""   -- convencao do fs.combine: raiz e "", nunca "/"
+local dir = ""   -- fs.combine convention: the root is "", never "/"
 local f = ui.form()
 
--- Tudo ancorado: o form resolve as posicoes a cada mudanca de tamanho, e nenhum widget
--- precisa ser reposicionado na mao no term_resize.
+-- Everything is anchored: the form resolves positions on every size change, and no widget is moved
+-- by hand on term_resize.
 local pathLabel = f:add(ui.label { x = 1, y = 1, w = "fill", text = "",
     bg = theme.inputBg, fg = theme.inputFg })
 local list, status, refresh, open
 
--- A fila entra antes da lista: o fillTo da lista precisa saber onde a fila comeca, e a fila
--- so sabe disso depois de descobrir se quebrou em uma ou duas linhas.
+-- The row goes in before the list: the list's fillTo needs to know where the row starts, and the
+-- row only knows after finding out whether it wrapped.
 local bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Abrir", onClick = function() open(list:getSelected()) end },
-    { text = "Nova &pasta", alt = true, onClick = function()
-        local name = ui.prompt("Nome da pasta:", "", "Nova pasta")
+    { text = "&Open", onClick = function() open(list:getSelected()) end },
+    { text = "New fo&lder", alt = true, onClick = function()
+        local name = ui.prompt("Folder name:", "", "New folder")
         if name and #name > 0 then fs.makeDir(fs.combine(dir, name)) refresh() end
     end },
-    { text = "&Novo arquivo", alt = true, onClick = function()
-        local name = ui.prompt("Nome do arquivo:", "novo.lua", "Novo arquivo")
+    { text = "&New file", alt = true, onClick = function()
+        local name = ui.prompt("File name:", "new.lua", "New file")
         if name and #name > 0 then
             local path = fs.combine(dir, name)
             if not fs.exists(path) then fsx.write(path, "") end
@@ -32,36 +32,36 @@ local bar = ui.row(f, { bottom = 0, items = {
             refresh()
         end
     end },
-    { text = "&Ir para", alt = true, onClick = function()
-        local p = ui.prompt("Caminho:", "/" .. dir, "Ir para")
+    { text = "&Go to", alt = true, onClick = function()
+        local p = ui.prompt("Path:", "/" .. dir, "Go to")
         if p then
             local clean = p:gsub("^/", "")
-            if fs.isDir(clean) then dir = clean refresh() else ui.msgbox("Pasta nao encontrada.", "Ops") end
+            if fs.isDir(clean) then dir = clean refresh() else ui.msgbox("Folder not found.", "Oops") end
         end
     end },
 } })
 
 status = f:add(ui.status { above = bar })
 
--- ---------------------------------------------------------------- barra lateral
--- Lugares fixos e discos, como no Explorer. Ela entra ANTES do painel: o fillTo do painel
--- so enxerga widget ja adicionado.
+-- ---------------------------------------------------------------- sidebar
+-- Fixed places and disks, as in Explorer. It goes in BEFORE the panel: the panel's fillTo only sees
+-- widgets already added.
 local SIDE_W = 13
-local sideWanted = true    -- F9 liga e desliga
+local sideWanted = true    -- F9 turns it on and off
 
--- Abaixo de 46 colunas a lateral come metade da tela e o painel fica inutilizavel
--- (a 51 sobrariam 38, e o tools/debug.js roda a 36). Ai ela some sozinha.
+-- Below 46 columns the sidebar eats half the screen and the panel becomes useless, so it hides by
+-- itself.
 local function sideVisible(W)
     return sideWanted and W >= 46
 end
 
 local PLACES = {
-    { name = "Inicio", path = "home" },
-    { name = "Area trab.", path = "home/desktop" },
-    { name = "Programas", path = "home/programas" },
+    { name = "Home", path = "home" },
+    { name = "Desktop", path = "home/desktop" },
+    { name = "Programs", path = "home/programs" },
     { name = "Downloads", path = "home/downloads" },
-    { name = "Imagens", path = "home/imagens" },
-    { name = "Documentos", path = "home/documentos" },
+    { name = "Images", path = "home/images" },
+    { name = "Documents", path = "home/documents" },
     { name = "Apps", path = "apps" },
 }
 
@@ -69,17 +69,17 @@ local side = f:add(ui.list { x = 1, y = 2, w = SIDE_W, fillTo = status, activate
 side.onLayout = function(self, W) self.visible = sideVisible(W) end
 
 local function sideItems()
-    local items = { { header = true, text = " Lugares" } }
+    local items = { { header = true, text = " Places" } }
     for _, p in ipairs(PLACES) do
         items[#items + 1] = { text = " " .. p.name, path = p.path }
     end
     items[#items + 1] = { separator = true }
-    items[#items + 1] = { header = true, text = " Discos" }
-    items[#items + 1] = { text = " Disco /", path = "" }
-    -- hal.drives() devolve os drives vazios tambem; so' o que tem disquete montado abre.
+    items[#items + 1] = { header = true, text = " Disks" }
+    items[#items + 1] = { text = " Disk /", path = "" }
+    -- hal.drives() also returns empty drives; only a mounted disk opens.
     for _, d in ipairs(mosaic.lib("hal").drives()) do
         if d.present and d.mount then
-            items[#items + 1] = { text = " " .. strutil.ellipsis(d.label or "Disquete", SIDE_W - 2),
+            items[#items + 1] = { text = " " .. strutil.ellipsis(d.label or "Floppy", SIDE_W - 2),
                                   path = d.mount:gsub("^/", ""), mount = d.mount }
         end
     end
@@ -89,7 +89,7 @@ end
 list = f:add(ui.list {
     x = 1, y = 2, w = "fill", fillTo = status,
     render = function(item)
-        if item.up then return " .. (voltar)" end
+        if item.up then return " .. (back)" end
         local mark = item.isDir and "/" or " "
         local size = item.isDir and "" or strutil.bytes(item.size)
         local width = list.w
@@ -98,8 +98,8 @@ list = f:add(ui.list {
     end,
 })
 
--- O painel ocupa o que a lateral deixar. Anchor nao resolve isso sozinho porque o x muda
--- junto: quando a lateral some, ele volta a comecar na coluna 1.
+-- The panel takes what the sidebar leaves. An anchor alone cannot do it because x changes too: when
+-- the sidebar hides, the panel starts at column 1 again.
 list.onLayout = function(self, W)
     self.x = sideVisible(W) and (SIDE_W + 1) or 1
     self.w = math.max(4, W - self.x + 1)
@@ -108,15 +108,15 @@ end
 side.onActivate = function(_, item)
     if not item or not item.path then return end
     if not fs.isDir(item.path) and item.path ~= "" then
-        ui.msgbox("Essa pasta nao existe:\n/" .. item.path, "Lugares")
+        ui.msgbox("That folder does not exist:\n/" .. item.path, "Places")
         return
     end
     dir = item.path
     refresh()
 end
 
--- ctx do fileops: e' por ele que a area de trabalho, a janela de pasta e este app
--- compartilham os mesmos menus e as mesmas acoes.
+-- fileops ctx: it is how the desktop, the folder window and this app share the same menus and
+-- actions.
 local ctx = { dir = dir, refresh = function(onlyDraw) refresh(true, onlyDraw) end }
 
 function refresh(keep, onlyDraw)
@@ -125,12 +125,12 @@ function refresh(keep, onlyDraw)
     side:setItems(sideItems(), true)
     local items = {}
     if dir ~= "" then items[1] = { up = true, name = "..", path = fs.getDir(dir), isDir = true } end
-    -- fileops.entries e nao fsx.listDetailed: ele resolve o nome amigavel do .lnk e
-    -- entrega o `spec`, que o menu de contexto usa para saber que e' atalho.
+    -- fileops.entries and not fsx.listDetailed: it resolves the friendly .lnk name and gives the
+    -- `spec`, which the context menu uses to know it is a shortcut.
     for _, it in ipairs(fileops.entries(dir)) do items[#items + 1] = it end
     list:setItems(items, keep)
     pathLabel.text = " /" .. dir
-    status.text = string.format(" %d itens | %s livres", #items - (items[1] and items[1].up and 1 or 0),
+    status.text = string.format(" %d items | %s free", #items - (items[1] and items[1].up and 1 or 0),
         strutil.bytes(fs.getFreeSpace("/")))
     f.dirty = true
 end
@@ -147,9 +147,7 @@ end
 
 list.onActivate = function(_, item) open(item) end
 
--- Os menus sao os do fileops, os mesmos da area de trabalho e das janelas de pasta.
--- Antes daqui este app tinha a propria copia, com nomes parecidos mas nao iguais, e ela
--- ja tinha comecado a divergir (nao sabia de atalho, nem de recortar e colar).
+-- The menus are fileops' own, the same as on the desktop and in folder windows.
 list.onContext = function(_, item, _, lx, ly)
     if not item or item.up then return end
     fileops.itemMenu(ctx, item, list.x + lx - 1, list.y + ly - 1)
@@ -159,7 +157,7 @@ list.onEmpty = function(_, btn, lx, ly)
     if btn == 2 then fileops.emptyMenu(ctx, list.x + lx - 1, list.y + ly - 1) end
 end
 
--- Teclas de arquivo. Ctrl+X/C/V sao livres; os que o CC rouba sao Ctrl+T, Ctrl+R e Ctrl+S.
+-- File keys. Ctrl+X/C/V are free; the ones CC grabs are Ctrl+T, Ctrl+R and Ctrl+S.
 local function selected()
     local it = list:getSelected()
     if it and not it.up then return it end
@@ -195,13 +193,13 @@ f.onEvent = function(_, ev, code)
         refresh(true)
         return true
     elseif ev == "disk" or ev == "disk_eject" then
-        -- Disquete entrou ou saiu: a lateral muda. Se voce estava DENTRO do que foi
-        -- ejetado, ficar la e' um beco sem saida — volta para casa.
+        -- A disk went in or out: the sidebar changes. If you were INSIDE what was ejected, staying
+        -- there is a dead end, so go home.
         if ev == "disk_eject" and dir ~= "" and not fs.isDir(dir) then dir = "home" end
         refresh(true)
         return true
     elseif ev == "term_resize" then
-        refresh(true)   -- o form ja reposicionou tudo; aqui so o texto do rodape muda
+        refresh(true)   -- the form already moved everything; only the footer text changes here
         return true
     end
 end

@@ -28,7 +28,7 @@ can use. Environment variables: `PORT=9000` to change the port, `TOKEN=secret` t
 
 ## Connecting the in-game computer
 
-In Mosaic OS: `M` menu → **Config** → fill in the URL and token → **Testar** → **Salvar relay** →
+In Mosaic OS: **Start → Settings → Relay** → fill in the URL and token → **Test** → **Save** →
 `reboot`. `boot.lua` only starts the relay daemon if `mosaic.relay.url` is already set at boot.
 
 From the terminal it's the same:
@@ -39,7 +39,7 @@ set mosaic.relay.token the-token-from-the-file
 reboot
 ```
 
-The **Testar** button swaps `ws://` for `http://` and hits `/api/ping`, then tries `/api/deps` with
+The **Test** button swaps `ws://` for `http://` and hits `/api/ping`, then tries `/api/deps` with
 the token. That tests the network **without** depending on the websocket, and tells you which of
 the two failed — a valid connection with a bad token used to pass silently and only show up later
 as "remote control and music don't work, for no visible reason".
@@ -84,37 +84,22 @@ Minecraft (or the server) — the config is read when the world loads.
 The server also needs `[http] enabled = true` and `websocket_enabled = true` in
 `computercraft-server.toml`, and the relay's port open in your PC's firewall (inbound, TCP).
 
-## The gateway to the internet
+## Music
 
-The relay is also the in-game computer's route to the web. It fetches, cleans and returns ready-made
-content — interpreting HTML doesn't fit inside CC (51 columns, Lua 5.1, a 7-second ceiling per step).
+The in-game computer cannot download or convert audio, so the relay does it.
 
 | route | what it does |
 |---|---|
-| `GET /api/web?url=` | fetches the page and returns blocks: heading, paragraph, list, code, image |
-| `GET /api/busca?q=` | searches DuckDuckGo and returns results in the same format |
-| `GET /api/musica?q=` | resolves a link **or a name**, converts to DFPWM, returns `{id, titulo, duracao, blocos}` |
+| `GET /api/music?q=` | resolves a link **or a name**, converts to DFPWM, returns `{id, title, author, duration, chunks}` |
 | `GET /api/audio/<id>/<n>` | the nth 16 KiB chunk of raw audio |
 | `GET /api/deps` | reports what's installed on this machine |
 
 All require the token except `/api/ping`.
 
-Text comes back **without accents** on purpose: the CC terminal draws byte by byte, with no UTF-8,
-and without stripping them every Portuguese page turns to garbage on screen.
-
-Finding the article is not just reading `<main>`: Wikipedia puts its 143-language selector inside
-`<main>`, so the rule is "the largest candidate by text wins — unless a candidate **inside** it
-keeps 60% of that text, in which case it only lost the frame".
-
-**Local network addresses are blocked.** The relay runs on your machine; a computer on the server
-asking for `192.168.0.1` would turn it into a tunnel into your home network. The block is by
-literal IP — a *hostname* that resolves to a private address still passes, so don't expose the
-relay to people you don't know.
-
 ### Music needs two programs
 
 `yt-dlp` (downloads) and `ffmpeg` 5.1+ (converts to DFPWM). Without them the rest of the relay keeps
-working normally, and `/api/musica` says which one is missing.
+working normally, and `/api/music` says which one is missing.
 
 ```bash
 winget install yt-dlp.yt-dlp
@@ -124,8 +109,8 @@ winget install Gyan.FFmpeg
 Converted audio is cached in `relay/cache/` and reused: the same song is only downloaded once.
 Searching by name uses `ytsearch1:`, like a music bot — you either paste the link or type the name.
 
-**Preparing a song takes 20–60 seconds, and a CC:T HTTP request dies at 30.** So `/api/musica` does
-not wait: it starts the job, answers `{estado, espere=true}` immediately, and the client asks again
+**Preparing a song takes 20–60 seconds, and a CC:T HTTP request dies at 30.** So `/api/music` does
+not wait: it starts the job, answers `{state, wait=true}` immediately, and the client asks again
 until it's ready.
 
 **When YouTube asks for a login** ("Sign in to confirm you're not a bot") it refuses most videos,
@@ -133,7 +118,7 @@ not just one (measured: 4 out of 5). A search by name then continues on SoundClo
 the original over remixes. A pasted link takes the same path, using the title from YouTube's public
 oEmbed API — so what plays is the best match for that title, not that exact video.
 
-Two things learned the hard way, both encoded in `musica.js`:
+Two things learned the hard way, both encoded in `music.js`:
 
 - **YouTube hides the audio URL behind a JavaScript challenge.** Without a JS runtime the download
   fails with HTTP 403 while search still works — a very misleading trail. The relay is already Node,
@@ -161,5 +146,5 @@ Exposed tools: `list_computers`, `computer_info`, `exec_lua`, `run_shell`, `read
 
 ```bash
 node tools/test-relay.js      # starts the relay, fakes a computer connecting, exercises the API
-node tools/test-gateway.js    # HTML→blocks, address filter, audio chunking — no network needed
+node tools/test-music.js      # song search, title cleaning, audio chunking — no network needed
 ```
