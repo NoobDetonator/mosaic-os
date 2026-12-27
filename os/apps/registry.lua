@@ -1,8 +1,9 @@
 -- Registro de aplicativos: o que aparece no menu Iniciar, o que cada tipo de arquivo abre,
 -- e a semeadura das pastas padrao (area de trabalho e Programas).
 --
--- Apps do usuario: qualquer .lua em /apps entra sozinho na lista e ganha atalho em Programas.
+-- Apps do usuario: o que estiver em /apps (lib/programs) entra sozinho e ganha atalho em Programas.
 local shortcut = require("lib.shortcut")
+local programs = require("lib.programs")
 local fsx = require("lib.fsx")
 
 local registry = {}
@@ -17,7 +18,7 @@ registry.builtin = {
     { id = "periph", name = "Perifericos", icon = "Pf", color = colors.purple, path = "/os/apps/periph.lua" },
     { id = "taskman", name = "Tarefas", icon = "Tk", color = colors.red, path = "/os/apps/taskman.lua" },
     { id = "settings", name = "Config", icon = "Cf", color = colors.gray, desktop = true, path = "/os/apps/settings.lua" },
-    { id = "help", name = "Ajuda", icon = "?", color = colors.lightBlue, desktop = true, path = "/os/apps/help.lua" },
+    { id = "help", name = "Ajuda", icon = "?", color = colors.lightBlue, desktop = true, path = "/os/apps/help.lua", w = 50, h = 17 },
     { id = "notes", name = "Notas", icon = "No", color = colors.lime, path = "/os/apps/notes.lua" },
     { id = "calc", name = "Calculadora", icon = "+-", color = colors.cyan, path = "/os/apps/calc.lua", w = 50, h = 17 },
     { id = "clock", name = "Relogio", icon = "()", color = colors.blue, path = "/os/apps/clock.lua", w = 26, h = 10 },
@@ -39,6 +40,7 @@ registry.builtin = {
     { id = "geo", name = "Prospeccao", icon = "Ge", color = colors.lime, path = "/os/apps/geo.lua", w = 56, h = 18 },
     { id = "cluster", name = "Cluster", icon = "Cl", color = colors.cyan, path = "/os/apps/cluster.lua", w = 66, h = 18 },
     { id = "reactor", name = "Reator", icon = "Re", color = colors.red, path = "/os/apps/reactor.lua" },
+    { id = "install", name = "Instalar", icon = "+", color = colors.green, desktop = true, path = "/os/apps/install.lua", w = 48, h = 16 },
     { id = "pkg", name = "Atualizar OS", short = "Atualizar", icon = "Up", color = colors.brown, path = "/os/apps/pkg.lua" },
     { id = "paint", name = "Paint", icon = "Pt", color = colors.pink, path = "/rom/programs/fun/advanced/paint.lua", args = { "/home/desenho.nfp" } },
     { id = "lua", name = "Lua REPL", icon = "Lu", color = colors.lightGray, path = "/rom/programs/lua.lua" },
@@ -66,14 +68,9 @@ function registry.all()
     for _, a in ipairs(registry.builtin) do
         if a.action or fs.exists(a.path) then out[#out + 1] = a end
     end
-    if fs.isDir("/apps") then
-        for _, f in ipairs(fs.list("/apps")) do
-            if f:match("%.lua$") then
-                local name = f:gsub("%.lua$", "")
-                out[#out + 1] = { id = "user:" .. name, name = name, icon = name:sub(1, 2),
-                    color = colors.white, path = "/apps/" .. f, user = true }
-            end
-        end
+    for _, p in ipairs(programs.list()) do
+        out[#out + 1] = { id = "user:" .. p.id, name = p.name, icon = p.name:sub(1, 2),
+            color = colors.white, path = p.path, w = p.meta.w, h = p.meta.h }
     end
     return out
 end
@@ -182,17 +179,19 @@ function registry.seed()
     local changed = false
     -- Programa que saiu do disco leva os atalhos junto e e' esquecido, para o atalho voltar se
     -- ele for reinstalado. Sem isto sobrava icone que so' sabia dizer "nao existe mais".
-    for _, a in ipairs(registry.builtin) do
-        if seeded[a.id] and a.path and not fs.exists(a.path) then
-            for _, dir in ipairs({ registry.DESKTOP_DIR, registry.PROGRAMS_DIR }) do
-                for _, name in ipairs(fs.isDir(dir) and fs.list(dir) or {}) do
-                    local spec = shortcut.read(dir .. "/" .. name)
-                    if spec and spec.app == a.id then fs.delete(dir .. "/" .. name) end
-                end
+    local here, all = { __programas = true }, registry.all()
+    for _, a in ipairs(all) do here[a.id] = true end
+    local gone = {}
+    for id in pairs(seeded) do if not here[id] then gone[#gone + 1] = id end end
+    for _, id in ipairs(gone) do
+        for _, dir in ipairs({ registry.DESKTOP_DIR, registry.PROGRAMS_DIR }) do
+            for _, name in ipairs(fs.isDir(dir) and fs.list(dir) or {}) do
+                local spec = shortcut.read(dir .. "/" .. name)
+                if spec and spec.app == id then fs.delete(dir .. "/" .. name) end
             end
-            seeded[a.id] = nil
-            changed = true
         end
+        seeded[id] = nil
+        changed = true
     end
     local function put(id, dir, spec)
         if seeded[id] then return end
@@ -204,19 +203,13 @@ function registry.seed()
 
     put("__programas", registry.DESKTOP_DIR,
         { name = "Programas", path = registry.PROGRAMS_DIR, icon = "folder" })
-    for _, a in ipairs(registry.builtin) do
-        if a.action or fs.exists(a.path) then
-            put(a.id, a.desktop and registry.DESKTOP_DIR or registry.PROGRAMS_DIR,
-                { name = a.name, app = a.id })
-        end
-    end
-    if fs.isDir("/apps") then
-        for _, f in ipairs(fs.list("/apps")) do
-            if f:match("%.lua$") then
-                local name = f:gsub("%.lua$", "")
-                put("user:" .. name, registry.PROGRAMS_DIR, { name = name, app = "user:" .. name })
-            end
-        end
+    local sh = mosaic and mosaic.proc.parentShell
+    for _, a in ipairs(all) do
+        put(a.id, a.desktop and registry.DESKTOP_DIR or registry.PROGRAMS_DIR,
+            { name = a.name, app = a.id })
+        -- Programa instalado tambem e' comando no Terminal, sem tomar o nome de um que ja exista.
+        local cmd = a.id:match("^user:(.+)")
+        if cmd and sh and not sh.resolveProgram(cmd) then sh.setAlias(cmd, a.path) end
     end
 
     if changed then fsx.writeJSON(registry.SEED_FILE, seeded) end

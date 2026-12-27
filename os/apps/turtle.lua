@@ -98,8 +98,7 @@ barra = ui.row(f, { bottom = 0, items = {
     { text = "&Ancorar", alt = true, onClick = ancora },
     { text = "A&bastecer", alt = true, onClick = abastece },
 } })
-recado = f:add(ui.label { x = 1, above = barra, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
+recado = f:add(ui.status { above = barra })
 -- Dica logo acima do recado: sem ela ninguem descobre que da' para dirigir pelo teclado, e
 -- num painel de turtle andar e' a coisa mais util que existe.
 f:add(ui.label { x = 2, above = recado, w = -2,

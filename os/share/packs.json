@@ -11,5 +11,5 @@
     "os/apps/browser.lua", "os/docs/12-navegador.md", "os/share/icons/browser.nfp" ] },
   { "id": "extras", "name": "Demos 3D", "files": [
     "os/demos/cubo.lua", "os/demos/modelo.lua", "os/demos/terreno.lua", "os/lib/shade.lua",
-    "os/share/models/casa.lua", "os/share/models/monkey.lua" ] }
+    "os/share/models/casa.lua", "os/share/models/monkey.lua", "os/docs/08-3d.md" ] }
 ]

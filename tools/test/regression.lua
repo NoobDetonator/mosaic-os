@@ -62,6 +62,11 @@ update.fetch=function(_,p)
     return "new"
 end
 check(#update.prepare("https://example.invalid").files==1,"sem pedir, so' o sistema")
+-- Atualizar o sistema nao encosta no que a pessoa instalou nem no que ela guardou.
+local mine={["/apps/reg-meu.lua"]="print(1)",["/apps/reg-pasta/dado.txt"]="42",["/apps/links.json"]="{\"reg-meu\":\"https://x.test/a.lua\"}",["/home/reg-nota.txt"]="oi"}
+for path,data in pairs(mine) do put(path,data) end
+check(update.apply(update.prepare("https://example.invalid")),"atualizacao do sistema conclui")
+for path,data in pairs(mine) do check(read(path)==data,"atualizar o OS preserva "..path);fs.delete(path) end
 check(not pcall(update.prepare,"https://example.invalid",{tres=true}),"pacote desconhecido e' recusado")
 check(update.apply(update.prepare("https://example.invalid",{um=true})),"instala o pacote pedido")
 check(read("/os/reg-comum.txt")=="new" and not fs.exists("/os/reg-dois.txt"),"pacote traz a lib comum e so' ela")
@@ -104,6 +109,44 @@ local safe=pcall(proc.resume,failing,"test")
 fs.open=oldOpen
 check(safe and failing.dead,"falha de log nao escapa do scheduler")
 
+-- wget no Terminal: o da ROM baixa, e o Mosaic oferece por no menu Programas.
+local realHttp,realCheck,oldStartup=http.get,http.checkURL,read("/startup.lua")
+local site={}
+http.checkURL=function() return true end
+http.get=function(url) local s=site[url];if not s then return nil,"Not Found" end
+    return {readAll=function() return s end,close=function() end,getResponseCode=function() return 200 end,getResponseHeaders=function() return {} end} end
+for _,c in ipairs({"wget","pastebin"}) do shell.setAlias(c,"/os/kernel/get.lua") end
+local function terminal(cmd,answers)
+    local t=proc.runCommand(cmd,{title="wget"})
+    for _,a in ipairs(answers) do
+        for ch in a:gmatch(".") do os.queueEvent("char",ch) end
+        os.queueEvent("key",keys.enter,false)
+    end
+    os.queueEvent("fim")
+    for _=1,200 do if t.dead then break end;proc.step() end
+    check(t.dead,"o comando terminou: "..cmd)
+end
+local programs=require("lib.programs")
+fs.makeDir("/home/programas")
+site["https://x.test/regwget.lua"]="print('oi')"
+terminal("wget https://x.test/regwget.lua",{"n"})
+check(fs.exists("/regwget.lua") and not programs.find("regwget"),"responder nao deixa o arquivo onde o wget pos")
+fs.delete("/regwget.lua")
+terminal("wget https://x.test/regwget.lua",{""})
+local got=programs.find("regwget")
+check(got and not fs.exists("/regwget.lua"),"wget vai para Programas e sai da raiz")
+check(programs.linkOf(got)=="https://x.test/regwget.lua","wget lembra o link para atualizar")
+programs.remove("regwget")
+put("/startup.lua","shell.run('/os/boot.lua')")
+site["https://x.test/instala.lua"]="local h=fs.open('/startup.lua','w') h.write('print(9)') h.close() fs.makeDir('/regjogo') h=fs.open('/regjogo/abre.lua','w') h.write('print(1)') h.close()"
+terminal("wget run https://x.test/instala.lua",{"s","regjogo/abre.lua"})
+check(read("/startup.lua")=="shell.run('/os/boot.lua')","instalador de fora nao fica com o boot do Mosaic")
+check(programs.find("instala-inicio"),"o startup dele vira programa em vez de sumir")
+check(fs.exists("/regjogo/abre.lua") and fs.exists("/home/programas/abre.lnk"),"varios arquivos ficam no lugar e ganham atalho")
+programs.remove("instala-inicio");fs.delete("/regjogo");fs.delete("/home/programas/abre.lnk")
+if oldStartup then put("/startup.lua",oldStartup) else fs.delete("/startup.lua") end
+http.get,http.checkURL=realHttp,realCheck
+
 local realForm,realMenu,realPrompt=ui.form,ui.menu,ui.prompt
 local form,prompt
 ui.form=function(opts) local f=realForm(opts);f.run=function() end;form=f;return f end
@@ -119,6 +162,7 @@ form:layout(51,17)
 for _,w in ipairs(form.widgets) do if w.tab=="rede" and w.onChange then check(w.x+w.w-1<=51,"campo de rede cabe na janela") end end
 ui.menu,ui.prompt=realMenu,realPrompt
 os.run(setmetatable({},{__index=_G}),"/os/apps/help.lua")
+form:layout(51,17)
 for _,w in ipairs(form.widgets) do
     if w.items and #w.items>0 and w.onActivate then w.onActivate(w,w.items[1]);check(w.visible==false,"guia esconde indice da Ajuda");break end
 end

@@ -494,12 +494,12 @@ local function drawPanel(t, reserva)
     end
     t.setCursorPos(1, 1)
     t.setBackgroundColor(cor)
-    t.setTextColor(colors.black)
+    t.setTextColor(cor == colors.red and theme.errorFg or theme.appFg)
     t.write(strutil.pad(" Reator Powah - " .. estado, tw))
 
     if reading.error then
         t.setBackgroundColor(theme.appBg)
-        t.setTextColor(colors.red)
+        t.setTextColor(theme.appFg)
         t.setCursorPos(2, 3)
         t.write(strutil.ellipsis(reading.error, tw - 2))
         return
@@ -829,7 +829,7 @@ local chestBox = f:add(ui.dropdown { x = 2, y = cy, w = -4, items = invs,
     selected = chestSel, tab = "config" })
 cy = cy + 1
 local chestHint = f:add(ui.label { x = 2, y = cy, w = -3, tab = "config",
-    fg = colors.orange, text = "" })
+    fg = theme.mutedFg, text = "" })
 cy = cy + 2
 local autofeedBox = f:add(ui.checkbox { x = 2, y = cy, text = "Repor sozinho",
     checked = settings.get("mosaic.reactor.autofeed") == true, tab = "config" })

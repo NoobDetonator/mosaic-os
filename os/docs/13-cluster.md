@@ -61,7 +61,8 @@ arquivos dele com os do mestre, manda so o que difere, e reinicia o outro.
 Programa instalado a parte (reator, prospeccao, turtle, navegador) e de cada
 maquina: o mestre nao empurra para quem nao tem nem apaga de quem tem. Se o
 mestre nao tiver aquele programa, atualize-o no proprio computador, em
-Atualizar OS.
+Atualizar OS. Os programas que voce instalou em /apps tambem sao de cada
+computador.
 
 Assim uma turtle nova entra na frota com o Mosaic instalado na mao **uma vez**,
 e daí em diante ela se atualiza sozinha junto com o resto.

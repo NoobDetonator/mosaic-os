@@ -27,7 +27,7 @@ nenhum conferidor pega tudo.
 ## O que so se prova no jogo
 
 Periferico. Drive de disquete, chat box, player detector, ME bridge,
-reator do Powah, monitor: o codigo deles existe e tem guarda para nao
+monitor: o codigo deles existe e tem guarda para nao
 quebrar quando o periferico nao esta la, mas "nao quebra sem ele" nao e
 a mesma coisa que "funciona com ele".
 
@@ -40,7 +40,7 @@ Se o sistema nao subir, crie o arquivo /os/safemode pelo shell da ROM
 (edit /os/safemode e salve vazio). O boot passa direto e voce cai no
 shell. Apague o arquivo para voltar ao normal.
 
-Se um programa travar, o Gerenciador de Tarefas fecha ele. Se a janela
+Se um programa travar, o Tarefas fecha ele. Se a janela
 inteira ficar estranha, Ctrl+Esc abre o menu Iniciar e da para
 reiniciar por la.
 

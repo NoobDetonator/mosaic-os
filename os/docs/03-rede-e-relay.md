@@ -35,13 +35,17 @@ consegue operar a maquina direto.
 
 No PC:
 
-  cd relay
-  npm install
-  node relay.js
+```
+cd relay
+npm install
+node relay.js
+```
 
 Ele imprime o endereco e um token. Em Config, preencha:
 
-  ws://SEU_IP:8765/ws/computer
+```
+ws://SEU_IP:8765/ws/computer
+```
 
 e o token. Clique em Testar antes de salvar, e reinicie depois: o
 servico do relay so sobe se a URL ja estiver definida no boot.

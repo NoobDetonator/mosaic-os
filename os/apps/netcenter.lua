@@ -70,10 +70,10 @@ local bar = ui.row(f, { bottom = 0, items = {
         mosaic.launchWith({ title = "Configuracoes" }, "/os/apps/settings.lua")
     end },
 } })
-status = f:add(ui.label { x = 1, above = bar, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
+status = f:add(ui.status { above = bar })
 list = f:add(ui.list {
     x = 1, y = 5, w = "fill", fillTo = status,
+    empty = "Ninguem respondeu ainda. Procurar pergunta de novo.",
     render = function(p)
         return string.format(" #%-4d %-16s %s", p.id, strutil.ellipsis(p.name or "?", 16), p.os or "")
     end,

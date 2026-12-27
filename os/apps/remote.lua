@@ -11,6 +11,8 @@ local history = {}
 local senha
 
 if not peerId then
+    term.setBackgroundColor(theme.appBg)
+    term.clear()
     local s = ui.prompt("ID do computador remoto:", "", "Terminal remoto")
     peerId = tonumber(s)
     if not peerId then return end

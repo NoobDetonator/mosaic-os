@@ -7,6 +7,7 @@ local ui = mosaic.ui
 local theme = mosaic.theme
 local registry = mosaic.require("apps.registry")
 local fileops = mosaic.lib("fileops")
+local programs = mosaic.lib("programs")
 
 local DIR = registry.DESKTOP_DIR
 
@@ -116,10 +117,12 @@ local ctx = {
     refresh = refresh,
     extra = {
         { text = "Novo programa", run = function()
-            local name = ui.prompt("Nome do programa (sem .lua):", "", "Novo programa")
-            if name and #name > 0 then
-                registry.openEditor("/apps/" .. name .. ".lua")
-            end
+            local name = ui.prompt("Nome do programa:", "", "Novo programa")
+            if not name or name == "" then return end
+            local path, err = programs.create(name)
+            if not path then ui.msgbox(err, "Novo programa") return end
+            mosaic.emit("apps_changed")
+            registry.openEditor(path)
         end },
         { text = "Terminal", run = function() mosaic.shell() end },
         { text = "Configuracoes", run = function()
@@ -140,6 +143,11 @@ f.onEvent = function(_, ev, a)
         -- Programa novo em /apps ganha atalho em Programas sem precisar reiniciar.
         registry.seed()
         refresh()
+        return true
+    elseif ev == "file_transfer" then
+        -- O evento carrega funcoes e nao passa por argumento: o Instalar pega daqui.
+        programs.dropped = programs.readDrop(a)
+        registry.open(registry.byId("install"))
         return true
     elseif ev == "disk" then
         mosaic.notify("Disquete inserido em " .. tostring(a))

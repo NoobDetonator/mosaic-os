@@ -39,15 +39,18 @@ os/kernel/wm.lua   -> canvas offscreen (window.create(root,1,1,W,H,false)), z-or
 os/kernel/ui.lua   -> widgets (form/label/button/textbox/list/checkbox/dropdown/progress) + msgbox/confirm/prompt modais
 os/kernel/theme.lua-> cores nomeadas; um tema só, de propósito (não há `theme.load` nem opção de tema)
 os/lib/*           -> audio (alto-falante, sons, DFPWM), chart, clip, cluster (papel/grupo/tabela de nos),
-                      create, expr, fileops, fsx, geo + geo3d (Geo Scanner), hal (periféricos), httpx,
+                      expr, fileops, fsx, geo + geo3d (Geo Scanner), hal (periféricos), httpx,
                       icons (.nfp 12x12), log, mcmath, mesh + three + shade (3D), netx (rednet + assinatura),
                       pixel (teletext 2x3), plot, powah, props, shortcut (.lnk), strutil,
+                      programs (programas da pessoa em /apps: cabecalho, link, arrastar, atualizar),
                       turtlex (turtle), update (sha1 + instalacao transacional), vector
 os/net/*           -> relay.lua (websocket p/ relay Node), netd.lua (rednet + cluster), musicd.lua (fila de musica)
 os/share/packs.json-> programas que se instalam a parte (reactor, geo, turtle, browser, extras)
 os/docs/*          -> manual em PT-BR lido pelo app Ajuda (entra no manifest)
-os/apps/*          -> desktop, folder, launcher, registry, files, editor, netcenter, periph, taskman, settings,
+os/kernel/get.lua  -> por tras dos aliases wget/pastebin/instalar do Terminal: oferece por em Programas
+os/apps/*          -> install (link, arrastar, soltos e pacotes), desktop, folder, launcher, registry, files, editor, netcenter, periph, taskman, settings,
                       help, notes, calc, clock, remote, reactor, pkg, mirror, music, browser, cluster, turtle, geo
+examples/          -> programa completo para copiar, citado pelos guias 04 e 04b
 relay/             -> relay.js (WS + HTTP API + dashboard), gateway.js (web), musica.js (yt-dlp+ffmpeg),
                       webdoc.js (HTML -> blocos), mcp.js (tools p/ Claude Code)
 docs/              -> documentacao de desenvolvedor, em INGLES (architecture, testing, cluster, 3d-performance)
@@ -84,6 +87,17 @@ Fatos do kernel que não são óbvios:
 - O app "Terminal" não é um arquivo: é a entrada `action = "shell"` do `apps/registry.lua`, que abre o shell da ROM numa janela.
 - `ui.form` rola sozinho: `Form:draw` desloca `w.y` durante o desenho e devolve, e `Form:handle` soma `self.scroll` ao y do mouse.
   Nenhum widget sabe que existe scroll. Só `list` e `text` (com `scrollable = true`) consomem `mouse_scroll`; o resto deixa o form rolar.
+- **Toda tela tem a mesma forma**: fila de botões na última linha (`ui.row`), rodapé `ui.status { above = barra }`,
+  conteúdo no resto, e `empty = "..."` na lista. O título já está na barra da janela: não repita dentro.
+  Quem mudar o padrão muda o guia `os/docs/04b-interface.md` junto.
+- **Diálogo roda o próprio laço dentro da corrotina do app**, então `ui.dialog` guarda os `timer` que chegam e os
+  devolve ao fechar. Antes disso o Relógio e o Tarefas congelavam depois de qualquer pergunta.
+- **O foco inicial vai para o conteúdo**, não para o primeiro botão, mesmo com a fila entrando antes no form.
+- **Programa da pessoa mora em `/apps`, nunca em `/os`**: é isso que faz a atualização não perder nada. Quem lê,
+  instala e remove é só o `lib/programs`; a origem fica em `/apps/links.json`. O cabeçalho (`-- @name` etc.) é o
+  formato de pacote inteiro — não crie outro arquivo de manifesto.
+- **Bloco ```lua dos guias 04 e 04b é testado**: compila, cabe em 48 colunas (a largura da Ajuda) e, se tem
+  `f:run()`, abre de verdade. Exemplo novo entra lá sem mexer no teste.
 - Widget com `pinned = true` não rola nem conta na altura rolável: é como se faz barra de abas/rodapé fixo (ver `apps/reactor.lua`).
 - **A área de trabalho é a pasta `/home/desktop`**, não uma grade vinda do `registry`. Quem desenha é o
   widget `ui.iconview` (grade, seleção, teclado, rolagem por linha, `onActivate`/`onContext`/`onEmpty`), o

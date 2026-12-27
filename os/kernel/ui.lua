@@ -29,24 +29,7 @@ local function pad(s, w, align)
 end
 ui.pad = pad
 
-function ui.wrap(text, w)
-    local lines = {}
-    for para in (tostring(text) .. "\n"):gmatch("(.-)\n") do
-        local line = ""
-        for word in para:gmatch("%S+") do
-            while #word > w do
-                if #line > 0 then lines[#lines + 1] = line line = "" end
-                lines[#lines + 1] = word:sub(1, w)
-                word = word:sub(w + 1)
-            end
-            if #line == 0 then line = word
-            elseif #line + 1 + #word <= w then line = line .. " " .. word
-            else lines[#lines + 1] = line line = word end
-        end
-        lines[#lines + 1] = line
-    end
-    return lines
-end
+ui.wrap = require("lib.strutil").wrap
 
 local function pack(...) return { n = select("#", ...), ... } end
 
@@ -142,6 +125,16 @@ function Label:draw(t)
     t.write(s)
 end
 function ui.label(o) return newWidget(Label, o, { h = 1 }) end
+
+-- Rodape de informacao: a linha escura logo acima da fila de botoes (above = barra), ou a
+-- ultima da janela. Um so' lugar decide a cara dele em todo programa.
+function ui.status(o)
+    o = o or {}
+    o.x, o.w = 1, "fill"
+    if not o.above and not o.bottom then o.bottom = 0 end
+    o.bg, o.fg = o.bg or theme.statusBg, o.fg or theme.statusFg
+    return ui.label(o)
+end
 
 -- ---------------------------------------------------------------- Text (paragrafo com wrap)
 local Text = setmetatable({}, Widget) Text.__index = Text
@@ -298,6 +291,19 @@ function ui.textbox(o)
     return newWidget(Textbox, o, { w = 16, h = 1, focusable = true, text = "", takesEnter = true })
 end
 
+-- Lista vazia sem explicacao parece defeito: `empty` diz o que apareceria ali e como.
+local function drawEmpty(w, t, bg)
+    if not w.empty then return end
+    t.setBackgroundColor(bg)
+    t.setTextColor(theme.mutedFg)
+    local lines = ui.wrap(w.empty, math.max(1, w.w - 4))
+    local top = w.h > #lines and 1 or 0
+    for i = 1, math.min(#lines, w.h) do
+        t.setCursorPos(w.x + 2, w.y + top + i - 1)
+        t.write(lines[i])
+    end
+end
+
 -- ---------------------------------------------------------------- List
 local List = setmetatable({}, Widget) List.__index = List
 function List:itemText(item)
@@ -342,6 +348,7 @@ function List:draw(t)
         if type(item) == "table" and item.separator then s = string.rep("-", self.w) end
         t.write(pad(s, self.w))
     end
+    if #self.items == 0 then drawEmpty(self, t, self.bg or theme.inputBg) end
     draw.scrollbar(t, self.x + self.w - 1, self.y, self.h, #self.items, self.h, self.scroll)
 end
 -- Separador e cabecalho de secao existem para ler, nao para escolher.
@@ -497,6 +504,7 @@ function IconView:draw(t)
     self.scroll = math.max(0, math.min(self.scroll or 0, self:maxScroll()))
     local focused = self.form.focused == self
     local bg = self.bg or self.form.bg
+    if #self.entries == 0 then drawEmpty(self, t, bg) end
     for i, e in ipairs(self.entries) do
         local ix, iy = self:slotAt(i)
         if ix then
@@ -740,7 +748,10 @@ function Form:add(w)
     w.form = self
     captureLayout(w)
     self.widgets[#self.widgets + 1] = w
-    if w.focusable and not self.focused and w.visible ~= false then self.focused = w end
+    -- O foco comeca no conteudo (lista, campo), nao no primeiro botao: a fila entra no form
+    -- antes da lista por causa das ancoras, e um botao aceso parecia ja ter sido apertado.
+    local onButton = getmetatable(self.focused) == Button and w.takesEnter
+    if w.focusable and w.visible ~= false and (not self.focused or onButton) then self.focused = w end
     self.dirty = true
     return w
 end
@@ -1037,6 +1048,9 @@ function ui.dialog(opts)
     dlg.contentY = titleH + 1
     function dlg.close(result) dlg.result = result f:stop() end
     if opts.build then opts.build(f, dlg) end
+    -- Timer do programa que toca com o dialogo aberto: guarda e devolve no fim. Sem isso o
+    -- Relogio e o Tarefas paravam de se atualizar depois de qualquer pergunta.
+    local late = {}
     -- loop proprio para converter coordenadas do mouse
     local prev = term.redirect(win)
     f.running = true
@@ -1067,6 +1081,7 @@ function ui.dialog(opts)
             f.dirty = true
         else
             if not (opts.onEvent and opts.onEvent(f, dlg, table.unpack(ev, 1, ev.n))) then
+                if name == "timer" then late[#late + 1] = ev[2] end
                 f:handle(table.unpack(ev, 1, ev.n))
             end
         end
@@ -1080,6 +1095,7 @@ function ui.dialog(opts)
             if l then parent.setCursorPos(1, y + i) parent.blit(l[1], l[2], l[3]) end
         end
     end
+    for _, id in ipairs(late) do os.queueEvent("timer", id) end
     return dlg.result
 end
 

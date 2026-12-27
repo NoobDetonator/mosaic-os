@@ -1,6 +1,5 @@
 -- Navegador de perifericos: lista, mostra metodos e permite chamar.
 local ui = mosaic.ui
-local theme = mosaic.theme
 local hal = mosaic.lib("hal")
 local strutil = mosaic.lib("strutil")
 
@@ -76,10 +75,10 @@ local bar = ui.row(f, { bottom = 0, items = {
         ui.msgbox(#lines > 0 and table.concat(lines, "\n") or "Nenhum periferico especial detectado.", "Resumo")
     end },
 } })
-info = f:add(ui.label { x = 1, above = bar, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
+info = f:add(ui.status { above = bar })
 list = f:add(ui.list {
     x = 1, y = 1, w = "fill", fillTo = info,
+    empty = "Nenhum periferico. Encoste um no computador, ou ligue por modem e cabo.",
     render = function(it) return string.format(" %-22s %s", strutil.ellipsis(it.name, 22), it.type) end,
 })
 

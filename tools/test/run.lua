@@ -318,8 +318,158 @@ check(fsxT.readJSON(registry.SEED_FILE, {}).sumido == nil, "o atalho nao voltari
 if vivo then fs.delete(vivo) end
 table.remove(registry.builtin)
 
+-- 11c. Programas da pessoa: instalar de link, atualizar sem perder dado, arrastar, remover
+do
+    local programs, httpx = require("lib.programs"), require("lib.httpx")
+    local web, realGet = {}, httpx.get
+    httpx.get = function(url) return web[url], web[url] and 200 or "Not Found" end
+    local function get(url)
+        local main = assert(programs.download(assert(programs.parseLink(url))))
+        return programs.prepare(main, url)
+    end
+    local function linksDe(id)
+        local n = 0
+        for _, dir in ipairs({ registry.DESKTOP_DIR, registry.PROGRAMS_DIR }) do
+            for _, nome in ipairs(fs.list(dir)) do
+                local s = atalho.read(dir .. "/" .. nome)
+                if s and s.app == id then n = n + 1 end
+            end
+        end
+        return n
+    end
+
+    local U = "https://x.test/repo/horta.lua"
+    web[U] = "-- @name Horta Boa\n-- @version 1\n-- @window 30x9\n-- @icon horta.nfp\n-- @files horta.nfp, lib/velho.lua\nprint('v1')"
+    web["https://x.test/repo/horta.nfp"] = "0f0f"
+    check(select(2, get(U)):find("velho.lua", 1, true) ~= nil, "arquivo que falta tem que ser dito pelo nome")
+    check(programs.find("horta-boa") == nil, "download pela metade nao pode instalar nada")
+    web["https://x.test/repo/lib/velho.lua"] = "return 1"
+    local p, why = programs.install(assert(get(U)))
+    check(p and p.dir == "/apps/horta-boa", "programa com arquivos deveria virar pasta: " .. tostring(why))
+    check(p.image == "/apps/horta-boa/horta.nfp", "icone do programa: " .. tostring(p.image))
+    check(get(U).same, "o mesmo conteudo tem que ser reconhecido")
+    registry.seed()
+    local app = registry.byId("user:horta-boa")
+    check(app and app.name == "Horta Boa" and app.w == 30 and app.h == 9, "o registro nao leu o cabecalho")
+    check(linksDe("user:horta-boa") == 1, "programa instalado sem atalho em Programas")
+    check(atalho.iconFor(nil, false, { app = "user:horta-boa" }) == p.image, "o atalho nao usa o icone do programa")
+
+    -- Atualizar: o dado que ele gravou fica, o arquivo que saiu da versao nova vai embora.
+    fsxT.write("/apps/horta-boa/dados.txt", "colheita")
+    web[U] = "-- @name Horta Boa\n-- @version 2\n-- @files horta.nfp\nprint('v2')"
+    check(programs.linkOf(p) == U, "nao lembrou de onde veio")
+    local free = fs.getFreeSpace
+    fs.getFreeSpace = function() return 100 end
+    check(programs.install(get(U)) == nil and fsxT.read(p.path):find("v1", 1, true) ~= nil,
+        "disco cheio tem que recusar antes de tocar na versao antiga")
+    fs.getFreeSpace = free
+    check(programs.install(get(U)).meta.version == "2", "a versao nova nao entrou")
+    check(fsxT.read("/apps/horta-boa/dados.txt") == "colheita", "atualizar apagou o dado do programa")
+    check(not fs.exists("/apps/horta-boa/lib/velho.lua"), "arquivo da versao antiga ficou para tras")
+    check(not fs.exists("/apps/.new"), "sobrou a pasta de preparo")
+
+    -- O que vem de fora e' conferido antes de gravar.
+    check(programs.prepare({ name = "a.lua", data = "<!DOCTYPE html><p>" }, U) == nil, "aceitou uma pagina como programa")
+    check(programs.prepare({ name = "a.lua", data = "local = 1" }, U) == nil, "aceitou arquivo que nao e' Lua")
+    for _, ruim in ipairs({ "../../os/boot.lua", "/os/boot.lua", "a//b.lua" }) do
+        check(programs.prepare({ name = "a.lua", data = "-- @files " .. ruim .. "\n" }, U) == nil,
+            "aceitou caminho fora da pasta: " .. ruim)
+    end
+    local m, sure = programs.mains({ { name = "a.lua", data = "x=1" }, { name = "b.lua", data = "x=1" } })
+    check(#m == 2 and sure == false, "dois .lua sem @name sao ambiguos")
+    m, sure = programs.mains({ { name = "a.lua", data = "-- @name A" }, { name = "b.lua", data = "x=1" } })
+    check(#m == 1 and m[1].name == "a.lua" and sure, "quem tem @name e' o principal")
+
+    -- Arrastar para a janela: o icone sem @files vai junto. (Evento direto: a fila perde funcoes.)
+    local ap = registry.open(registry.byId("install"))
+    ap = proc.get(ap)
+    pump()
+    local function arquivo(nome, dados)
+        return { getName = function() return nome end, readAll = function() return dados end, close = function() end }
+    end
+    proc.resume(ap, "file_transfer", { getFiles = function()
+        return { arquivo("dado.txt", "7"), arquivo("jogo.lua", "print(7)") }
+    end })
+    pump()
+    check(screen():find("Instalar jogo", 1, true) ~= nil, "arrastar nao perguntou se instala")
+    os.queueEvent("key", keys.enter, false)
+    pump()
+    check(fsxT.read("/apps/jogo/dado.txt") == "7" and programs.find("jogo") ~= nil, "arrastar nao instalou tudo")
+    check(screen():find("Seus programas", 1, true) ~= nil, "a lista nao mostrou o programa novo")
+    proc.kill(ap)
+    pump()
+
+    check(programs.create("Meu Teste") == "/apps/meu-teste.lua" and load(fsxT.read("/apps/meu-teste.lua"), "=t", "t", {}),
+        "o modelo do Novo programa nao e' Lua")
+    registry.seed()
+    for _, id in ipairs({ "horta-boa", "jogo", "meu-teste" }) do check(programs.remove(id), "nao removeu " .. id) end
+    registry.seed()
+    check(#programs.list() == 0 and linksDe("user:horta-boa") == 0, "remover deixou programa ou atalho para tras")
+    check(programs.linkOf({ id = "horta-boa", meta = {} }) == nil, "remover deixou o link para tras")
+    httpx.get = realGet
+end
+
+-- 11d. Dialogo aberto nao pode comer o timer do programa: o Relogio parava depois do alarme
+do
+    local tocou, id = false, nil
+    local dp = proc.spawn { title = "timer", x = 2, y = 2, w = 40, h = 12, fn = function()
+        local fm = mosaic.ui.form()
+        id = os.startTimer(1000)
+        fm.onEvent = function(_, ev, a) if ev == "timer" and a == id then tocou = true end end
+        mosaic.ui.msgbox("oi")
+        fm:run()
+    end }
+    pump()
+    os.queueEvent("timer", id)
+    pump()
+    check(not dp.dead and not tocou, "o dialogo deveria estar na frente")
+    os.queueEvent("key", keys.enter, false)
+    pump()
+    pump()   -- o timer volta para a fila depois que o dialogo fecha
+    check(tocou, "o timer que tocou com o dialogo aberto se perdeu")
+    proc.kill(dp)
+    pump()
+end
+
+-- 11e. Exemplo de guia tem de funcionar: todo bloco ```lua compila, e o que tem f:run() abre
+for _, guia in ipairs({ "04-seus-programas.md", "04b-interface.md" }) do
+    local n = 0
+    for bloco in (fsxT.read("/os/docs/" .. guia) or ""):gmatch("```lua\n(.-)```") do
+        n = n + 1
+        local nome = guia .. " exemplo " .. n
+        local ok, err = load(bloco, "=" .. nome, "t", {})
+        check(ok ~= nil, nome .. " nao compila: " .. tostring(err))
+        for linha in bloco:gmatch("[^\n]+") do
+            check(#linha <= 48, nome .. " tem linha que nao cabe na Ajuda: " .. linha)
+        end
+        if ok and bloco:find("f:run()", 1, true) then
+            fsxT.write("/exemplo.lua", bloco)
+            local ep = proc.launch("/exemplo.lua", {}, { title = nome, x = 2, y = 2, w = 46, h = 14 })
+            pump()
+            local tela = screen()
+            check(not ep.dead and not tela:find("attempt to") and not tela:find("Pressione qualquer tecla"),
+                nome .. " nao abriu: " .. tela:sub(1, 400))
+            proc.kill(ep)
+            pump()
+        end
+    end
+    check(n > 0, guia .. " sem exemplo nenhum")
+end
+fs.delete("/exemplo.lua")
+do  -- o guia promete: biblioteca do @files se carrega com require("lib.x")
+    fsxT.write("/apps/regador/lib/rega.lua", "return { n = 41 }")
+    fsxT.write("/apps/regador/regador.lua",
+        "-- @files lib/rega.lua\nprint('rega ' .. require('lib.rega').n + 1) os.pullEvent('key')")
+    local rp = proc.get(registry.open(registry.byId("user:regador")))
+    pump()
+    check(screen():find("rega 42", 1, true) ~= nil, "require da biblioteca do programa falhou")
+    proc.kill(rp)
+    fs.delete("/apps/regador")
+    pump()
+end
+
 -- 12. Todos os apps abrem sem quebrar
-local apps = { "files", "settings", "periph", "notes", "calc", "clock", "help", "pkg", "netcenter", "taskman", "reactor", "folder", "music", "browser", "cluster", "turtle", "geo" }
+local apps = { "install", "files", "settings", "periph", "notes", "calc", "clock", "help", "pkg", "netcenter", "taskman", "reactor", "folder", "music", "browser", "cluster", "turtle", "geo" }
 for _, name in ipairs(apps) do
     local path = "/os/apps/" .. name .. ".lua"
     local ap = proc.launch(path, {}, { title = name, x = 2, y = 2, w = wm.W - 4, h = wm.H - 5 })
@@ -383,7 +533,7 @@ local okPowah, errPowah = pcall(require("lib.powah").demo)
 check(okPowah, "powah.demo falhou: " .. tostring(errPowah))
 -- As libs de arquivo: atalho, area de transferencia, propriedades e as operacoes.
 -- Cada uma traz o proprio self-check; aqui so' se cobra que ele passe.
-for _, nome in ipairs({ "shortcut", "clip", "props", "fileops", "expr", "mcmath", "plot", "create", "mesh", "three", "shade", "audio", "netx", "cluster", "turtlex", "geo", "geo3d" }) do
+for _, nome in ipairs({ "shortcut", "clip", "props", "fileops", "programs", "expr", "mcmath", "plot", "mesh", "three", "shade", "audio", "netx", "cluster", "turtlex", "geo", "geo3d" }) do
     local okLib, errLib = pcall(require("lib." .. nome).demo)
     check(okLib, nome .. ".demo falhou: " .. tostring(errLib))
 end

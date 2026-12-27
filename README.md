@@ -6,7 +6,7 @@ Basalt, no Pine3D, no external dependencies at all. Target: **Minecraft 1.16.5 /
 
 ![version](https://img.shields.io/badge/version-0.2.0%20"Tessera"-blue)
 ![lua](https://img.shields.io/badge/Lua-5.1-000080)
-![tests](https://img.shields.io/badge/self--check-248%20checks-008080)
+![tests](https://img.shields.io/badge/self--check-555%20checks-008080)
 
 > The system's interface and its built-in manual are in **Brazilian Portuguese**. This README and
 > everything under [`docs/`](docs) are in English. Code identifiers are English; code comments are
@@ -63,8 +63,8 @@ wget run https://raw.githubusercontent.com/NoobDetonator/mosaic-os/master/instal
 | `browser` | the web browser |
 | `extras` | 3D demos and models |
 
-The **Programas** button in the **Atualizar OS** app adds and removes them later. The base is 89
-files and takes 553 KB of the computer's 977 KB.
+The **Instalar** app adds and removes them later. The base is 93
+files and takes 580 KB of the computer's 977 KB.
 
 ### Updating
 
@@ -75,12 +75,48 @@ wget run https://raw.githubusercontent.com/NoobDetonator/mosaic-os/master/instal
 ```
 
 Both compare file by file and download only what changed. Updates are **transactional**: if a write
-fails halfway through, the original file comes back.
+fails halfway through, the original file comes back. They only touch `/os` — programs you installed
+(`/apps`) and your files (`/home`) stay as they are.
 
 ### If something breaks
 
 Create the file `/os/safemode` (`edit /os/safemode`, save it empty) to make `startup.lua` skip the
 boot and drop you in the ROM shell. Delete the file to go back to normal.
+
+## Installing and making programs
+
+![Instalar](docs/img/instalar.png)
+
+The **Instalar** app takes a link (or the whole `wget run …` command the author published), a file
+dragged from your PC onto the window (CC:T 1.101+), or whatever is already lying around on the
+computer. It also adds and removes the Mosaic packs. In the Terminal, `wget` and `pastebin` ask
+whether what they downloaded should become a program, so installs from the command line end up in
+the same place.
+
+A program is one `.lua` file with a header:
+
+```lua
+-- @name    Afazeres
+-- @version 1.0
+-- @about   Lista do que falta fazer
+-- @window  40x14
+-- @icon    afazeres.nfp
+-- @files   afazeres.nfp
+-- @link    https://raw.githubusercontent.com/…/afazeres.lua
+```
+
+That is the whole packaging format. The header gives it a name, an icon, a window size and a place
+to update from; there is no installer to write.
+
+![Example program](docs/img/afazeres.png)
+
+- [Criar programas](os/docs/04-seus-programas.md) — from "Novo programa" on the desktop to publishing
+- [A interface dos programas](os/docs/04b-interface.md) — every widget, anchors, tabs, colours and
+  the layout standard the built-in apps follow
+- [`examples/afazeres`](examples/afazeres) — a complete program to copy, installable by its link
+
+Both guides are in Portuguese and ship with the system, in the **Ajuda** app. Every code block in
+them is compiled by the test suite, and the complete ones are opened.
 
 ## What's inside
 
@@ -99,7 +135,7 @@ inserted. Cut, copy and paste are shared across windows.
 
 ### Calculator
 
-Five modes. The arithmetic mode has its own parser — real precedence, implicit multiplication
+Four modes. The arithmetic mode has its own parser — real precedence, implicit multiplication
 (`2pi radius`), factorial, degrees or radians, and variables — with history you can walk with the
 up arrow, and a button keypad on F2.
 
@@ -114,17 +150,11 @@ cone, diamond and more, solid or hollow — plus a 3D preview:
 
 ![Blocks in 3D](docs/img/calc3d.png)
 
-And Create mod maths. The formulas are correct by construction; the per-block values live in an
-editable table and **start marked with `?`** until you confirm them in-game with the Engineer's
-Goggles:
-
-![Create](docs/img/calccreate.png)
-
 ### Kernel
 
 A process scheduler built on cooperative coroutines, a window manager with z-order,
 drag/resize and a taskbar, and a widget toolkit of its own (`form`, `button`, `textbox`, `list`,
-`iconview`, `checkbox`, `dropdown`, `group`, `progress`, modals) with anchored layout and full
+`iconview`, `status`, `checkbox`, `dropdown`, `group`, `progress`, modals) with anchored layout and full
 keyboard navigation.
 
 See [docs/architecture.md](docs/architecture.md) for how the pieces fit together.
@@ -136,7 +166,6 @@ See [docs/architecture.md](docs/architecture.md) for how the pieces fit together
 | `expr` | expression parser (tokeniser + recursive descent) |
 | `plot` | function plotting with axes and scaling |
 | `mcmath` | block shapes, stacks and containers |
-| `create` | Create mod gear ratios and stress |
 | `mesh` / `three` | 3D meshes, camera and a scanline rasteriser with z-buffer |
 | `pixel` | sub-pixel canvas (2×3 per cell) |
 | `vector` | 2D vector rasteriser |
@@ -146,6 +175,7 @@ See [docs/architecture.md](docs/architecture.md) for how the pieces fit together
 | `turtlex` | turtle capabilities, movement with a reason, position that survives |
 | `geo` / `geo3d` | Geo Scanner readings and the 3D chunk view |
 | `update` | SHA-1, transactional install and rollback |
+| `programs` | your programs: header, install by link or drag, update, remove |
 | `audio` | speakers, system sounds and DFPWM streaming |
 | `fsx`, `strutil`, `httpx`, `log` | files, text, HTTP and logging |
 | `shortcut`, `clip`, `props`, `fileops` | shortcuts, clipboard and file operations |
@@ -313,6 +343,7 @@ os/net/              relay (websocket), netd (rednet), musicd (music queue)
 os/apps/             applications
 os/docs/             the manual the Ajuda app reads, in Portuguese
 os/share/            .nfp icons, vector drawings and 3D models
+examples/            a complete program to copy
 relay/               Node server + dashboard + MCP
 tools/               lint, emulator, tests, bench, manifest generator
 docs/                developer documentation, in English
@@ -334,7 +365,7 @@ For users, in Portuguese, read inside the system by the **Ajuda** app — [`os/d
 1. [Primeiros passos](os/docs/01-primeiros-passos.md)
 2. [Os aplicativos](os/docs/02-aplicativos.md)
 3. [Rede e relay](os/docs/03-rede-e-relay.md)
-4. [Seus programas](os/docs/04-seus-programas.md)
+4. [Criar programas](os/docs/04-seus-programas.md) and [A interface dos programas](os/docs/04b-interface.md)
 5. [Arquivos e atalhos](os/docs/05-arquivos-e-atalhos.md)
 6. [Calculadora](os/docs/06-calculadora.md)
 7. [Estado e limites](os/docs/07-estado-e-limites.md)

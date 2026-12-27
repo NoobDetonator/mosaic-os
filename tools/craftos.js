@@ -327,6 +327,7 @@ function bootAndShoot(actions, secs, outFile, configExtra) {
   // para /out, que ja e' montado rw para o snap.
   fs.copyFileSync(path.join(ROOT, 'tools', 'test', 'fake-reactor.lua'),
     path.join(OUT, 'fake-reactor.lua'));
+  fs.cpSync(path.join(ROOT, 'examples', 'afazeres'), OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, 'snap.lua'), [
     'mosaic.minimize()',
     `sleep(${secs})`,
@@ -355,7 +356,21 @@ function bootAndShoot(actions, secs, outFile, configExtra) {
 }
 
 if (cmd === 'shot') {
+  // Instala o programa de exemplo pelo mesmo caminho de quem arrasta os arquivos.
+  const instalaExemplo = [
+    'local pr, fx = mosaic.lib("programs"), mosaic.lib("fsx")',
+    'local r = mosaic.require("apps.registry")',
+    'local function arq(n) return { name = n, data = fx.readBinary("/out/" .. n) } end',
+    'assert(pr.install(assert(pr.prepare(arq("afazeres.lua"), nil, { arq("afazeres.nfp") }))))',
+    'mosaic.emit("apps_changed") sleep(0.5)',
+  ];
   const special = {
+    instalar: [...instalaExemplo, 'fx.write("/horta.lua", "print(1)")',
+      'r.open(r.byId("install")) sleep(1.5)'],
+    afazeres: [...instalaExemplo,
+      'fx.writeJSON("/home/afazeres.json", { { text = "Levar gelo seco ao reator", done = true },',
+      '  { text = "Plantar trigo no andar 2", done = false }, { text = "Arrumar o bau da entrada", done = false } })',
+      'r.open(r.byId("user:afazeres")) sleep(1.5)'],
     pointer: ['mosaic.togglePointer()', 'local p = mosaic.pointer()', 'p.x, p.y = 20, 8', 'sleep(1)'],
     // Clique direito na area de trabalho e depois "Sobre", para fotografar o dialogo com o logo.
     // Escolhe pelo teclado (End vai para o ultimo item, que e' o Sobre) em vez de clicar numa
@@ -368,11 +383,8 @@ if (cmd === 'shot') {
             'os.queueEvent("key", keys.enter, false)', 'sleep(2)'],
     // Menu Iniciar aberto e o clique direito num programa dele. A altura vem do proprio
     // terminal para o cenario valer em 51x19 e em 80x30 sem duas coordenadas cravadas.
-    // Abre a pasta Programas com clique duplo, para conferir todos os icones de uma vez.
-    // Programas e' o 4o icone (a pasta e listada em ordem alfabetica) e a grade comeca em
-    // x = 2 com 12 colunas por icone, entao ele cai em 38..48 tanto em 51x19 quanto em 80x30.
-    programas: ['os.queueEvent("mouse_click", 1, 42, 4)', 'sleep(0.2)',
-                'os.queueEvent("mouse_click", 1, 42, 4)', 'sleep(2)'],
+    // A pasta Programas, para conferir todos os icones de uma vez.
+    programas: ['mosaic.require("apps.registry").openFile("/home/programas")', 'sleep(2)'],
     // A calculadora com historico de verdade: digita algumas contas antes da foto, senao
     // o print e' so' uma janela vazia. `calcpad` abre o teclado de botoes com F2.
     calc: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
@@ -398,10 +410,6 @@ if (cmd === 'shot') {
     calcbaus: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
                 'for _, p in ipairs(mosaic.list()) do if p.title == "Calculadora" then',
                 '  os.queueEvent("mouse_click", 1, p.x + 31, p.y + p.h) end end',
-                'sleep(2)'],
-    calccreate: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',
-                'for _, p in ipairs(mosaic.list()) do if p.title == "Calculadora" then',
-                '  os.queueEvent("mouse_click", 1, p.x + 39, p.y + p.h) end end',
                 'sleep(2)'],
     // Blocos em 3D: abre a aba, gera uma cupula e liga a caixa 3D com Alt+3.
     calc3d: ['local r = mosaic.require("apps.registry") r.open(r.byId("calc"))', 'sleep(1.5)',

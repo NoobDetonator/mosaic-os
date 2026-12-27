@@ -24,7 +24,7 @@ local COR = {
 local PREFIXO = { li = "- ", quote = "| ", img = "[img] " }
 
 local function status(texto)
-    recado.text = texto or ""
+    recado.text = " " .. (texto or "")
     f.dirty = true
 end
 
@@ -172,7 +172,7 @@ local barra = ui.row(f, { bottom = 0, items = {
     end },
 } })
 
-recado = f:add(ui.label { x = 1, above = barra, w = "fill", text = "", fg = theme.mutedFg })
+recado = f:add(ui.status { above = barra })
 
 lista = f:add(ui.list {
     x = 1, y = 3, w = "fill", fillTo = recado, items = {},

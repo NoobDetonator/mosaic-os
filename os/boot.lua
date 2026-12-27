@@ -23,6 +23,9 @@ settings.load()
 -- O sistema tem um tema so'. Opcao gravada por versao antiga sairia na lista do Config.
 settings.unset("mosaic.theme")
 settings.unset("mosaic.palette")
+-- A atualizacao so' grava o que esta no manifest: arquivo que saiu do sistema sai por aqui.
+fs.delete("/os/lib/create.lua")
+if not fs.exists("/os/demos") then fs.delete("/os/docs/08-3d.md") end   -- foi para o pacote das demos
 
 local theme = require("kernel.theme")
 
@@ -48,6 +51,8 @@ root.setCursorBlink(false)
 local proc = require("kernel.proc")
 proc.api.ui = require("kernel.ui")
 proc.parentShell = shell
+-- No Terminal do Mosaic, wget e pastebin oferecem por o que baixaram no menu Programas.
+for _, cmd in ipairs({ "wget", "pastebin", "instalar" }) do shell.setAlias(cmd, "/os/kernel/get.lua") end
 proc.init()
 
 -- Sem acento em nome de pasta: a fonte do CC mapeia byte a byte e UTF-8 vira lixo na tela.

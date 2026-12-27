@@ -5,6 +5,8 @@ local args = { ... }
 local path = args[1]
 
 if not path then
+    term.setBackgroundColor(mosaic.theme.appBg)
+    term.clear()
     path = ui.prompt("Arquivo para editar:", "/home/novo.lua", "Editor")
     if not path then return end
 end

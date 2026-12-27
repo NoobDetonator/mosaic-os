@@ -13,14 +13,11 @@ local f = ui.form()
 -- precisa ser reposicionado na mao no term_resize.
 local pathLabel = f:add(ui.label { x = 1, y = 1, w = "fill", text = "",
     bg = theme.inputBg, fg = theme.inputFg })
-local status = f:add(ui.label { x = 1, bottom = 0, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
-
-local list, refresh, open
+local list, status, refresh, open
 
 -- A fila entra antes da lista: o fillTo da lista precisa saber onde a fila comeca, e a fila
 -- so sabe disso depois de descobrir se quebrou em uma ou duas linhas.
-local bar = ui.row(f, { bottom = 1, items = {
+local bar = ui.row(f, { bottom = 0, items = {
     { text = "&Abrir", onClick = function() open(list:getSelected()) end },
     { text = "Nova &pasta", alt = true, onClick = function()
         local name = ui.prompt("Nome da pasta:", "", "Nova pasta")
@@ -44,6 +41,8 @@ local bar = ui.row(f, { bottom = 1, items = {
     end },
 } })
 
+status = f:add(ui.status { above = bar })
+
 -- ---------------------------------------------------------------- barra lateral
 -- Lugares fixos e discos, como no Explorer. Ela entra ANTES do painel: o fillTo do painel
 -- so enxerga widget ja adicionado.
@@ -66,7 +65,7 @@ local PLACES = {
     { name = "Apps", path = "apps" },
 }
 
-local side = f:add(ui.list { x = 1, y = 2, w = SIDE_W, fillTo = bar, activateOnClick = true })
+local side = f:add(ui.list { x = 1, y = 2, w = SIDE_W, fillTo = status, activateOnClick = true })
 side.onLayout = function(self, W) self.visible = sideVisible(W) end
 
 local function sideItems()
@@ -88,7 +87,7 @@ local function sideItems()
 end
 
 list = f:add(ui.list {
-    x = 1, y = 2, w = "fill", fillTo = bar,
+    x = 1, y = 2, w = "fill", fillTo = status,
     render = function(item)
         if item.up then return " .. (voltar)" end
         local mark = item.isDir and "/" or " "

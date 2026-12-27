@@ -1,7 +1,6 @@
 -- Janela de pasta: a mesma grade da area de trabalho, para o conteudo de uma pasta.
 -- Recebe o caminho por argumento (registry.openFolder chama assim).
 local ui = mosaic.ui
-local theme = mosaic.theme
 local registry = mosaic.require("apps.registry")
 local fileops = mosaic.lib("fileops")
 local strutil = mosaic.lib("strutil")
@@ -22,9 +21,9 @@ local f = ui.form()
 
 -- Ordem importa: cada ancora so enxerga widget ja adicionado, entao o rodape entra
 -- antes da grade que se estende ate ele.
-local rodape = f:add(ui.label { x = 1, bottom = 0, w = "fill",
-    bg = theme.statusBg, fg = theme.statusFg })
-local view = f:add(ui.iconview { x = 1, y = 1, w = "fill", fillTo = rodape })
+local rodape = f:add(ui.status { bottom = 0 })
+local view = f:add(ui.iconview { x = 1, y = 1, w = "fill", fillTo = rodape,
+    empty = "Pasta vazia. O botao direito cria ou cola arquivos aqui." })
 
 local function refresh(onlyDraw)
     if not onlyDraw then view:setEntries(fileops.entries(dir), true) end
@@ -46,7 +45,9 @@ view.onEmpty = function(_, btn, x, y)
 end
 
 f.onEvent = function(_, ev, a)
-    if ev == "key" then
+    if ev == "mosaic:apps_changed" then
+        refresh()
+    elseif ev == "key" then
         if a == keys.backspace then
             -- Sobe um nivel na MESMA janela; abrir outra a cada nivel entulharia a taskbar.
             local pai = "/" .. fs.combine(dir, "..")

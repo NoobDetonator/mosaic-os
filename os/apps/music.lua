@@ -51,6 +51,7 @@ f:add(ui.button { text = "&Adicionar", right = 0, above = botoes, onClick = adic
 
 lista = f:add(ui.list {
     x = 1, y = 5, w = "fill", fillTo = caixa, items = {},
+    empty = "A fila esta vazia. Cole um link ou escreva o nome da musica embaixo.",
     onActivate = function(_, _, idx) cmd("play_index", idx) end,
 })
 

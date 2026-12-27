@@ -15,7 +15,9 @@ icons.FALLBACK = "app"
 
 local cache = {}
 
+-- Nome com barra e' o caminho de um .nfp: o icone que veio junto com um programa.
 function icons.path(name)
+    if tostring(name):find("/", 1, true) then return name end
     return icons.DIR .. "/" .. tostring(name) .. ".nfp"
 end
 

@@ -15,16 +15,16 @@ node tools/test-relay.js      # the relay end to end, with a fake computer
 Current expected output:
 
 ```
-lint         71 files, 0 problems
-test.js      Kernel self-check: 281 ok, 0 failures
+lint         74 files, 0 problems
+test.js      Kernel self-check: 505 ok, 0 failures
 layout       0 problems at each of the three sizes
-craftos      Kernel self-check: 284 ok, 0 failures
-             Regression self-check: 35 ok, 0 failures
+craftos      Kernel self-check: 508 ok, 0 failures
+             Regression self-check: 47 ok, 0 failures
 gateway      71 ok, 0 failures
 relay        21 ok, 0 failures
 ```
 
-The emulator reports 281 and the real ROM 284. That difference is not a bug: three checks only run
+The emulator reports 505 and the real ROM 508. That difference is not a bug: three checks only run
 where `cc.audio.dfpwm` exists, and the JS emulator's ROM doesn't have it. **A suite that quietly
 skips a check with a fake pass is worse than one that skips it visibly.**
 
@@ -32,7 +32,7 @@ skips a check with a fake pass is worse than one that skips it visibly.**
 
 ### `tools/lint.js` — the authority on compatibility
 
-Parses every `.lua` under `os/` with `luaparse` in Lua 5.1 mode, then greps for APIs newer than
+Parses every `.lua` in the repository except `tools/` with `luaparse` in Lua 5.1 mode, then greps for APIs newer than
 CC:T 1.101 and for CraftOS-PC-only extensions.
 
 **This is the only thing that enforces the target version.** CraftOS-PC 2.8+ ships a *newer* ROM

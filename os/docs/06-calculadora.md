@@ -1,6 +1,6 @@
 # Calculadora
 
-Cinco modos na mesma janela. A barra de baixo troca de aba.
+Quatro modos na mesma janela. A barra de baixo troca de aba.
 
 ## Conta
 
@@ -67,23 +67,3 @@ Converte item em stack e em recipiente, nos dois sentidos.
 O CC nao informa o tamanho maximo de pilha de cada item, entao a conta usa o
 tamanho que voce escolheu em cima, e nao o do jogo. Item que empilha ate 16
 precisa que voce troque o St na mao.
-
-## Create
-
-- RPM e a rotacao que entra
-- Engrenagens aceita uma corrente como 8:24, 24:8 (dentes de entrada e saida)
-- A lista mostra geradores com + e maquinas com -
-- Quantidade muda quantas pecas voce tem; Base muda o valor da peca
-- Salvar grava a tabela; Padrao volta a de fabrica
-
-O rodape soma o que a rede gasta contra o que ela aguenta.
-
-Atencao aos numeros com ? do lado. Sao valores que eu preenchi de memoria e
-ninguem conferiu: eles mudam de versao para versao do mod. Abra o jogo com os
-Oculos de Engenheiro, veja o impacto real de cada maquina e a capacidade real de
-cada gerador, e corrija pelo botao Base. O ? some quando voce confere, e o
-rodape conta quantos ainda faltam.
-
-As formulas em si nao dependem de versao nenhuma: a razao de engrenagem e os
-dentes de entrada divididos pelos de saida, e o stress e o valor base
-multiplicado pela rotacao, tanto para gasto quanto para capacidade.

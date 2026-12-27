@@ -1,6 +1,5 @@
 -- Notas: arquivos de texto em /home/notas.
 local ui = mosaic.ui
-local theme = mosaic.theme
 local fsx = mosaic.lib("fsx")
 
 local DIR = "/home/notas"
@@ -43,9 +42,9 @@ local bar = ui.row(f, { bottom = 0, items = {
     end },
     { text = "A&tualizar", alt = true, onClick = function() refresh() end },
 } })
-preview = f:add(ui.label { x = 1, above = bar, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
+preview = f:add(ui.status { above = bar })
 list = f:add(ui.list { x = 1, y = 1, w = "fill", fillTo = preview,
+    empty = "Nenhuma nota ainda. Nova cria a primeira.",
     render = function(n) return " " .. n end })
 
 list.onSelect = function(_, name)

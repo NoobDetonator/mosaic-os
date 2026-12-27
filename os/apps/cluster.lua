@@ -413,9 +413,9 @@ barra = ui.row(f, { bottom = 0, items = {
         mosaic.launchWith({ title = "Configuracoes" }, "/os/apps/settings.lua")
     end },
 } })
-status = f:add(ui.label { x = 1, above = barra, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
+status = f:add(ui.status { above = barra })
 lista = f:add(ui.list { x = 1, y = 3, w = "fill", fillTo = status, items = {},
+    empty = "Os computadores do grupo aparecem aqui quando falam com o mestre.",
     onActivate = function(_, item) acoes(item and item.no) end })
 
 -- Redesenha sozinho: um no cai sem avisar, e uma tela parada mente. So' quando a janela esta

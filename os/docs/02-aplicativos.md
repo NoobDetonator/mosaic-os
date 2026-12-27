@@ -5,6 +5,21 @@
 O shell da ROM do CC dentro de uma janela. Todos os programas de
 sempre funcionam aqui: ls, edit, lua, pastebin, wget.
 
+Depois de um wget ou pastebin, o Mosaic pergunta se o que chegou e para
+colocar em Programas. Assim o que voce instala por aqui tambem ganha icone,
+atalho e atualizacao. O comando instalar abre o app Instalar.
+
+## Instalar
+
+Poe, atualiza e tira programas. Aceita o link (ou o comando wget inteiro) e
+arquivos arrastados do seu PC para a janela.
+
+A lista tem tres partes: os seus programas, o que esta solto no computador,
+e os pacotes do Mosaic: reator, prospeccao, turtle, navegador e demos 3D.
+Eles vem separados para cada maquina carregar so o que usa.
+
+Remover libera o espaco na hora. O que o programa gravou em /home fica.
+
 ## Arquivos
 
 Navega pelo disco, com uma barra lateral de Lugares (Inicio, Area de
@@ -60,9 +75,12 @@ Notas guarda texto em /home. O relogio mostra hora real e do jogo.
 
 ## Calculadora
 
-Cinco abas: contas, formas em bloco com desenho e 3D, grafico de
-funcao, contas de stack e bau, e matematica do mod Create. Tem um
-capitulo so para ela mais adiante.
+Quatro abas: contas, formas em bloco com desenho e 3D, grafico de funcao,
+e contas de stack e bau. Tem um capitulo so para ela mais adiante.
+
+## Musica e Cluster
+
+O tocador e o painel de varios computadores tem capitulo proprio.
 
 ## Controle remoto
 
@@ -75,10 +93,8 @@ senha se tiver sido configurada.
 Compara os arquivos daqui com o repositorio e baixa so o que mudou.
 Clique em Verificar, depois em Atualizar. Reinicie no fim.
 
-O botao Programas instala e remove o que nao vem no sistema basico:
-reator, prospeccao, turtle, navegador e demos 3D. Assim cada maquina
-carrega so o que usa. Remover libera o espaco na hora; os seus arquivos
-nao sao tocados.
+Ele so mexe no sistema. Os seus programas em /apps e os seus arquivos em
+/home ficam como estao; para atualizar um programa, use o Instalar.
 
 ## Papel de parede
 

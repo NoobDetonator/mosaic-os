@@ -97,6 +97,35 @@ Forms scroll by themselves: `Form:draw` shifts each widget's `y` while drawing a
 `Form:handle` adds the scroll offset to mouse coordinates. No widget knows scrolling exists.
 `pinned = true` opts a widget out — that's how fixed tab bars and footers are built.
 
+Every app follows one layout: a button row on the last line (`ui.row`), a dark status line right above
+it (`ui.status`), content in the rest. `empty = "…"` on a list or icon view says what would be there.
+Warnings and errors are a coloured background, never coloured text on grey. The full widget reference
+is the user-facing guide, [A interface dos programas](../os/docs/04b-interface.md).
+
+Modals run their own event loop inside the app's coroutine, so `ui.dialog` keeps any `timer` event
+that arrives meanwhile and re-queues it on close. Without that, an app that re-arms a timer stopped
+ticking after the first question it asked.
+
+## User programs
+
+They live in `/apps`, outside `/os`, so neither the updater nor the installer can touch them.
+`os/lib/programs.lua` owns everything: it reads the `-- @name` header, turns a pasted link or
+`wget` command into a raw URL, validates before writing (it is Lua, extras exist, it fits the disk,
+no path escapes the program's folder), stages the files in `/apps/.new` and swaps them in.
+`/apps/links.json` remembers where each one came from.
+
+| entry point | what it does |
+|---|---|
+| `os/apps/install.lua` | the Instalar window: link, drag and drop, loose files, Mosaic packs |
+| `os/kernel/get.lua` | behind the `wget`, `pastebin` and `instalar` aliases in the Terminal |
+| `os/apps/desktop.lua` | "Novo programa", and files dropped on the desktop |
+
+`get.lua` runs the real ROM program first and only then looks at what appeared on disk. If a
+third-party installer replaced `/startup.lua`, it offers to put Mosaic's back and keep the other one
+as a program — otherwise the next reboot would not come back to Mosaic.
+
+`file_transfer` arrived in CC:T 1.101, so dragging is an extra: everything works without it.
+
 ## Drawing
 
 `os/lib/pixel.lua` gives roughly 2× the resolution the terminal advertises, using CC's teletext
@@ -147,12 +176,13 @@ results. See [relay/README.md](../relay/README.md).
 
 ## Persistence
 
-State lives in three places, with different lifetimes:
+State lives in four places, with different lifetimes:
 
 - **`settings`** (the ROM API, saved to `/.settings`) — user configuration, all keys under
   `mosaic.*`, all defined in `boot.lua`.
 - **`/os/var/`** — runtime state as JSON: which shortcuts have been seeded, the installed version,
   the cluster's node table, a turtle's position, logs.
+- **`/apps/`** — the user's programs, and `links.json` with where each came from.
 - **`/home/`** — the user's files. The desktop *is* `/home/desktop`, so a shortcut is a real file.
 
 Anything a chunk unload could interrupt must be on disk, not in memory. When nobody is nearby, a CC

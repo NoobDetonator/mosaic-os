@@ -7,6 +7,7 @@
 -- Esta biblioteca so' le, escreve e da nome: quem resolve `app` para um caminho e' o
 -- apps/registry, senao os dois se exigiriam em circulo.
 local fsx = require("lib.fsx")
+local programs = require("lib.programs")
 
 local shortcut = {}
 shortcut.EXT = ".lnk"
@@ -64,7 +65,11 @@ end
 function shortcut.iconFor(path, isDir, spec)
     if spec then
         if spec.icon then return spec.icon end
-        if spec.app then return (tostring(spec.app):gsub("^user:", "")) end
+        if spec.app then
+            local id = tostring(spec.app):gsub("^user:", "")
+            local p = id ~= spec.app and programs.find(id)
+            return p and p.image or id
+        end
         if spec.path then return shortcut.iconFor(spec.path, fs.isDir(spec.path)) end
         return "app"
     end

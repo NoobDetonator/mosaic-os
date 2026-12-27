@@ -5,10 +5,12 @@ dentro dela aparece na tela, e o que voce apagar de la some mesmo.
 
 ## Onde ficam as coisas
 
-  /home/desktop      a area de trabalho
-  /home/programas    os atalhos dos programas
-  /home/downloads    /home/imagens    /home/documentos
-  /apps              os seus programas em .lua
+```
+/home/desktop     a area de trabalho
+/home/programas   os atalhos dos programas
+/home/downloads   e imagens, documentos
+/apps             os programas instalados
+```
 
 Sem acento nos nomes de proposito: a fonte do CC e byte a byte, e um nome
 em UTF-8 aparece como lixo na tela.
@@ -25,9 +27,9 @@ Pelo teclado: as setas andam pela grade e Enter abre o selecionado.
 
 Atalho e um arquivo .lnk comum. Ele pode apontar para tres coisas:
 
-  um programa do sistema     Arquivos, Config, Terminal
-  uma pasta                  a pasta Programas e um atalho assim
-  um arquivo qualquer        um .lua seu, com argumentos se quiser
+- um programa: Arquivos, Config, ou um que voce instalou
+- uma pasta: a pasta Programas e um atalho assim
+- um arquivo qualquer, com argumentos se quiser
 
 Para criar: clique com o botao direito no vazio da area de trabalho e
 escolha Novo atalho. Ou clique com o direito num programa do menu
@@ -37,28 +39,31 @@ Renomear um atalho muda o nome que aparece E o nome do arquivo, para os
 dois nao ficarem diferentes.
 
 Apagar um atalho e definitivo: ele NAO volta na proxima atualizacao do
-sistema. Isso e de proposito, para a area de trabalho ser sua. Se a
+sistema. Apagar o atalho nao tira o programa; para isso use o Instalar.
+Isso e de proposito, para a area de trabalho ser sua. Se a
 pasta inteira sumir, ai sim o sistema recria tudo do zero.
 
 ## Clique direito
 
 Funciona em todo lugar:
 
-  em cima de um icone     Abrir, Recortar, Copiar, Renomear, Excluir,
-                          Propriedades, e Atalho na area de trabalho
-                          (quando voce ja nao esta nela)
-  no vazio                Nova pasta, Novo arquivo, Novo atalho, Colar,
-                          Atualizar. Na area de trabalho vem tambem
-                          Novo programa, Terminal, Configuracoes e Sobre
-  no menu Iniciar         Abrir, Criar atalho, Propriedades
+- Em cima de um icone: Abrir, Recortar, Copiar, Renomear, Excluir,
+  Propriedades, e Atalho na area de trabalho quando voce nao esta nela
+- No vazio: Nova pasta, Novo arquivo, Novo atalho, Colar e Atualizar. Na
+  area de trabalho vem tambem Novo programa, Terminal, Configuracoes e
+  Sobre
+- No menu Iniciar: Abrir, Criar atalho, Propriedades
 
 ## Recortar, copiar e colar
 
 Funciona entre janelas: recorte no Arquivos, abra outra pasta e cole.
 As duas janelas enxergam o mesmo recorte.
 
-  Ctrl+X   recortar        Ctrl+C   copiar        Ctrl+V   colar
-  F2       renomear        Del      excluir       F5       atualizar
+```
+Ctrl+X  recortar     F2   renomear
+Ctrl+C  copiar       Del  excluir
+Ctrl+V  colar        F5   atualizar
+```
 
 Nome repetido no destino vira "nota (2).txt" em vez de sobrescrever.
 Colar uma pasta dentro dela mesma e recusado, senao o sistema entraria
@@ -66,12 +71,11 @@ em recursao infinita.
 
 ## O que abre cada arquivo
 
-  .nfp .nft            Paint
-  .lua                 pergunta: Executar ou Editar
-  .txt .md .json       Editor
-  .cfg .log .lst       Editor
-  pasta                janela de pasta
-  o resto              use Abrir com...
+- .nfp e .nft: Paint
+- .lua: pergunta se e para Executar ou Editar
+- .txt, .md, .json, .cfg, .log e .lst: Editor
+- pasta: janela de pasta
+- o resto: use Abrir com...
 
 ## O Arquivos
 

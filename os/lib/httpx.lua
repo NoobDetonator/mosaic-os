@@ -12,9 +12,9 @@ local function readBody(res)
     return body, code, headers
 end
 
-function httpx.get(url, headers)
+function httpx.get(url, headers, binary)
     if not http then return nil, "API http desativada no servidor" end
-    local res, err = http.get(url, headers)
+    local res, err = http.get(url, headers, binary)
     if not res then return nil, err or "falha na requisicao" end
     return readBody(res)
 end

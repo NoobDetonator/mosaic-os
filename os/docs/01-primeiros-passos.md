@@ -28,14 +28,18 @@ va em Config.
 
 A barra de titulo tem tres botoes na ponta direita:
 
-- _ minimiza para a taskbar
-- + maximiza, e vira - para restaurar
-- x fecha
+- _ minimiza para a barra de baixo
+- O triangulo maximiza, e outro clique restaura. Clique duplo na barra de
+  titulo faz o mesmo
+- x fecha na hora: salve antes o que quiser guardar
 
 Arraste pela barra de titulo para mover, e arraste com o botao DIREITO
-para redimensionar. A taskbar embaixo mostra tudo que esta aberto:
+para redimensionar.
+
+Na barra de baixo cada programa tem um botao, na ordem em que abriu:
 clique para trazer para frente, clique de novo para minimizar. A janela
-em foco aparece com o botao afundado.
+em foco aparece com o botao afundado. Se nao couberem todos, o ultimo vira
++N e abre o Tarefas.
 
 ## O menu Iniciar
 
@@ -43,16 +47,17 @@ O botao Iniciar no canto inferior esquerdo abre a lista completa de
 programas, mais o cursor por teclado, Desligar, Reiniciar e Sair para o
 shell.
 
-Nem todo programa tem icone na area de trabalho. Notas, Calculadora,
-Relogio, Controle remoto e Atualizar OS ficam so no menu.
+Nem todo programa tem icone na area de trabalho. Os outros ficam no menu
+e na pasta Programas, junto com os que voce instalar.
 
-## Janelas
+## Por mais programas
 
-- Arraste pela barra de titulo para mover
-- Clique duplo na barra de titulo maximiza, e outro restaura
-- O x fecha o programa na hora: salve antes o que quiser guardar
-- Na barra de baixo cada programa tem um botao, na ordem em que abriu.
-  Se nao couberem todos, o ultimo vira +N e abre o Tarefas
+O app **Instalar** poe e tira programas. Cole um link, arraste um arquivo
+do seu PC, ou escolha um dos pacotes do Mosaic (reator, prospeccao, turtle,
+navegador e demos 3D). O que voce instala fica fora do sistema: atualizar o
+Mosaic nao apaga.
+
+Para fazer o seu, leia o guia **Criar programas**.
 
 ## Teclado
 

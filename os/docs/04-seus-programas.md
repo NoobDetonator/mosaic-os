@@ -1,145 +1,272 @@
-# Escrever seus programas
+# Criar programas
 
-Qualquer arquivo .lua dentro de /apps vira um icone na area de
-trabalho, sozinho. Use o menu do botao direito, opcao Novo programa,
-que ja cria e abre no editor.
+Um programa do Mosaic e um arquivo `.lua` comum, com um cabecalho que diz
+quem ele e. Com isso ele ganha nome, icone, tamanho de janela, atalho no
+menu, e um instalador pronto: quem quiser usar so cola o link.
 
-## O que voce ganha de graca
+Este guia vai do primeiro programa ate publicar. A parte de janelas,
+botoes e cores esta no guia seguinte, **A interface dos programas**.
 
-Dentro de um programa do Mosaic existe a tabela global mosaic:
+## O primeiro, em um minuto
 
-- mosaic.ui       o toolkit de janelas
-- mosaic.theme    as cores do sistema
-- mosaic.lib(n)   carrega uma biblioteca de /os/lib
-- mosaic.notify   mostra um aviso na tela
-- mosaic.version  nome e versao do sistema
-- mosaic.setTitle muda o titulo da janela
-- mosaic.launchWith  abre outro programa numa janela
-- mosaic.altHeld  se o Alt esta segurado agora
-- mosaic.pointer  o estado do cursor por teclado
+1. Clique com o botao direito no vazio da area de trabalho e escolha
+   **Novo programa**.
+2. De um nome. O editor abre com um programa que ja funciona.
+3. Mude o que quiser, grave (Ctrl abre o menu do editor, Save) e saia.
+4. Abra pela pasta **Programas** ou pelo menu Iniciar.
 
-## Um exemplo inteiro
+Para editar de novo: abra o **Arquivos**, va em **Apps**, clique duas
+vezes no arquivo e escolha **Editar**.
 
-  local ui = mosaic.ui
-  local f = ui.form()
-  f:add(ui.label { x = 2, y = 2, text = "Quantos?" })
-  local box = f:add(ui.textbox { x = 2, y = 3, w = 10 })
-  f:add(ui.button { x = 2, y = 5, text = "Somar",
-    onClick = function()
-      mosaic.notify("Deu " .. (tonumber(box.text) or 0) * 2)
-    end })
-  f:run()
+## Um programa inteiro
 
-## Os widgets
+Este guarda um contador entre uma abertura e outra:
 
-label, text (paragrafo com quebra), button, textbox, list, checkbox,
-dropdown e progress. Para dialogos: ui.msgbox, ui.confirm, ui.prompt e
-ui.menu.
+```lua
+-- @name Contador
+-- @version 1.0
+-- @about Conta e lembra onde parou
+-- @window 34x8
 
-O formulario rola sozinho quando fica mais alto que a janela, entao
-voce pode empilhar widgets sem se preocupar com o tamanho da tela.
+local ui = mosaic.ui
+local fsx = mosaic.lib("fsx")
 
-## Interface que se ajusta sozinha
+local FILE = "/home/contador.json"
+local data = fsx.readJSON(FILE, { n = 0 })
 
-Em vez de dar x, y, largura e altura fixos, declare onde o widget deve ficar
-e o form resolve a cada mudanca de tamanho:
+local f = ui.form()
+local label
 
-  w = "fill"      largura inteira da janela
-  w = -3          largura menos 3
-  bottom = 0      ultima linha
-  right = 2       duas colunas antes da borda direita
-  above = outro   logo acima de outro widget
-  fillTo = outro  altura ate onde outro widget comeca
+local function add(k)
+  data.n = data.n + k
+  label.text = "Total: " .. data.n
+  fsx.writeJSON(FILE, data)
+  f.dirty = true
+end
 
-E para uma fila de botoes existe o ui.row, que QUEBRA para cima quando os
-botoes nao cabem, em vez de deixar o ultimo sumir:
+ui.row(f, { bottom = 0, items = {
+  { text = "&Mais",
+    onClick = function() add(1) end },
+  { text = "M&enos",
+    onClick = function() add(-1) end },
+} })
+label = f:add(ui.label { x = 2, y = 2, w = -2 })
 
-  local bar = ui.row(f, { bottom = 0, items = {
-    { text = "&Abrir", onClick = abrir },
-    { text = "&Novo", onClick = novo, alt = true },
-  } })
-  local rodape = f:add(ui.label { x = 1, above = bar, w = "fill" })
-  f:add(ui.list { x = 1, y = 2, w = "fill", fillTo = rodape })
+add(0)
+f:run()
+```
 
-A ordem importa: cada ancora so enxerga widgets ja adicionados. Por isso a
-fila entra antes do rodape, e o rodape antes da lista.
+Ele tem as quatro partes de quase todo programa: o cabecalho, o que ele
+guarda, as acoes, e a janela. O `f:run()` no fim mostra a janela e fica
+esperando clique e tecla ate alguem fechar.
 
-Com isso o app nao precisa mais tratar term_resize para reposicionar nada.
+Um exemplo maior, com lista e icone, esta no repositorio do Mosaic, na
+pasta `examples/afazeres`. Da para instalar e para copiar.
 
-## Agrupar campos
+## O cabecalho
 
-Campos do mesmo assunto ficam melhor dentro de uma caixa com titulo:
+Vai no comeco do arquivo, em comentarios. Tudo e opcional.
 
-  f:add(ui.group { x = 1, y = 1, w = -1, h = 4, text = "Aparencia" })
-  f:add(ui.label { x = 3, y = 2, text = "Tema:" })
+| campo | para que serve |
+|---|---|
+| `@name` | o nome no menu e na janela |
+| `@version` | aparece no Instalar |
+| `@author` | quem fez |
+| `@about` | uma linha, no rodape do Instalar |
+| `@window` | tamanho da janela, como `40x14` |
+| `@icon` | um `.nfp` do programa, ou o nome de um icone do sistema |
+| `@files` | os outros arquivos do programa, separados por virgula |
+| `@link` | de onde ele se atualiza |
 
-A caixa e so a moldura: ela nao captura clique nem foco, e os campos continuam
-sendo filhos do form, posicionados por dentro dela. A moldura gasta uma linha
-em cima, uma embaixo e duas colunas nas laterais.
+O Mosaic para de ler no primeiro codigo: campo depois disso nao vale.
 
-## Atalho por letra
+O `@name` tambem decide o nome do arquivo: `Fazenda Nova` vira
+`/apps/fazenda-nova.lua`. Trocar o nome cria outro programa, em vez de
+atualizar o que ja existe.
 
-Coloque & antes da letra no texto do botao ou do checkbox:
+Nao use `@window` maior que a tela de fabrica, que e 51 x 19. A janela
+encolhe se nao couber, entao o programa tem de aguentar qualquer tamanho.
 
-  f:add(ui.button { x = 2, y = 5, text = "&Somar", onClick = ... })
+## Onde cada coisa mora
 
-A letra acende enquanto o Alt esta segurado, e Alt+S aciona. Nao existe
-sublinhado na grade de caracteres, entao cor foi o jeito encontrado.
+```
+/apps/horta.lua       programa de um arquivo
+/apps/horta/          programa com mais coisa
+  horta.lua           o principal, mesmo nome
+  horta.nfp           o icone
+/home/horta.json      o que ele guarda
+```
 
-Enter aciona o botao marcado como f.defaultButton e Esc o
-f.cancelButton. Nos dialogos prontos isso ja vem configurado. Textbox e
-list ficam com o Enter para si (marcam takesEnter), para nao roubar o
-Enter de quem esta digitando.
+A pasta `/apps` fica fora do sistema. Atualizar o Mosaic nao encosta nela,
+nem no `/home`.
+
+Guarde os dados em `/home`, nunca em `/apps`: remover o programa apaga a
+pasta dele inteira.
+
+O computador tem 1 MB de disco no total, e cada arquivo ou pasta gasta no
+minimo 500 bytes. Um arquivo so costuma ser melhor que cinco pequenos.
+
+## Mais de um arquivo
+
+Liste os outros em `@files`, com o caminho a partir da pasta do principal:
+
+```
+-- @icon  horta.nfp
+-- @files horta.nfp, lib/rega.lua
+```
+
+Para usar a biblioteca, `require` com ponto no lugar da barra:
+
+```lua
+local rega = require("lib.rega")
+```
+
+O arquivo `lib/rega.lua` termina com `return` da tabela dele, como toda
+biblioteca em Lua. Use so letras, numeros, ponto, traco e `_` nos nomes.
+
+## O icone
+
+E um desenho de 12 x 12 em `.nfp`, o formato do Paint do computador: uma
+letra por ponto, de `0` a `f`, e espaco para transparente. Cada quadro de
+2 x 3 pontos so aceita duas cores, entao desenho simples fica melhor.
+
+Sem icone aparece a plaquinha padrao. Para usar um do sistema, escreva so
+o nome, como em `@icon music`. Os nomes sao os arquivos da pasta
+`/os/share/icons`.
+
+## O que o Mosaic oferece
+
+Dentro de um programa existe a tabela `mosaic`:
+
+| nome | o que faz |
+|---|---|
+| `mosaic.ui` | janelas, botoes e listas (ver o proximo guia) |
+| `mosaic.theme` | as cores do sistema, por papel |
+| `mosaic.lib(nome)` | carrega uma biblioteca do sistema |
+| `mosaic.notify(texto, segundos)` | aviso no canto da tela |
+| `mosaic.setTitle(nil, texto)` | muda o titulo da janela |
+| `mosaic.launchWith(opcoes, caminho)` | abre outro programa numa janela |
+| `mosaic.onMonitor()` | o nome do monitor, ou nil no computador |
+| `mosaic.screenSize()` | largura e altura da tela inteira |
+| `mosaic.ctrlHeld()` | se o Ctrl esta apertado agora |
+| `mosaic.version` | nome e versao do sistema |
+
+E as bibliotecas que mais servem a um programa:
+
+| biblioteca | para que serve |
+|---|---|
+| `fsx` | ler e gravar: `read`, `write`, `readJSON`, `writeJSON` |
+| `httpx` | internet: `get`, `getJSON`, `postJSON`, `download` |
+| `hal` | perifericos: `find`, `items`, `energy`, `players`, `setRedstone` |
+| `strutil` | texto: `ellipsis`, `short`, `bytes`, `duration` |
+| `pixel` | desenho em alta resolucao |
+
+Tudo o que o computador ja tinha continua valendo: `peripheral`,
+`redstone`, `rednet`, `turtle`, `term`, `http`.
+
+Um exemplo com periferico:
+
+```lua
+local hal = mosaic.lib("hal")
+local alto = hal.find("speaker")
+if alto then
+  alto.playNote("bell", 1, 12)
+else
+  mosaic.notify("Encoste um alto-falante.")
+end
+```
+
+Confira sempre se o periferico existe. No jogo alguem tira o bloco com o
+programa aberto.
 
 ## A regra que nao da para quebrar
 
-Todo laco precisa esperar um evento. Um while true sem os.pullEvent ou
-sleep trava o computador inteiro, e o CC aborta em cerca de 7 segundos.
+Todo laco precisa esperar um evento. Um `while true` sem `os.pullEvent`
+nem `sleep` trava o computador inteiro, e o jogo o desliga em cerca de 7
+segundos.
 
-Se voce usa f:run(), isso ja esta resolvido: ele espera evento a cada
-volta.
+Se voce usa `f:run()`, isso ja esta resolvido. Para repetir uma coisa de
+tempos em tempos, use um timer, como mostra o proximo guia.
 
-## Desenho em alta resolucao
+## Programa sem janela propria
 
-A biblioteca pixel divide cada caractere em 2 x 3 sub-pixels usando os
-caracteres de teletexto. Uma tela de 51 x 19 vira 102 x 57.
+Programa comum, que so usa `print` e `read`, tambem funciona e se instala
+do mesmo jeito. Ele abre numa janela de terminal, que fecha quando ele
+termina. Espere uma tecla no fim para dar tempo de ler.
 
-  local pixel = mosaic.lib("pixel")
-  local c = pixel.new(51, 19)
-  c:clear(colors.blue)
-  c:line(1, 1, 102, 57, colors.white)
-  c:render(term.current(), 1, 1)
+## Abrir junto com o computador
 
-Cada celula so aceita duas cores, e nao cabe texto legivel junto. Serve
-para imagem, grafico e papel de parede, nao para interface.
+Rode isto uma vez, no programa ou no `lua` do Terminal:
 
-## Icones
+```lua
+settings.set("mosaic.autostart", {
+  "/apps/horta.lua",
+})
+settings.save()
+```
 
-Icone e um .nfp de 12 x 12 em /os/share/icons, onde cada pixel do
-arquivo vale um sub-pixel: 6 x 4 celulas na tela.
+A lista e uma so para o computador inteiro: esse comando troca a que
+existia.
 
-  local icons = mosaic.lib("icons")
-  icons.draw(term.current(), "files", 2, 3, colors.black)
+## Instalar
 
-O ultimo argumento e a cor de tras, porque o transparente do arquivo
-precisa virar alguma cor na hora de montar a celula.
+O app **Instalar** aceita de tres jeitos:
 
-Para o seu programa em /apps aparecer com icone proprio, grave o
-arquivo com o mesmo nome do programa. Sem arquivo, aparece a plaquinha
-de duas letras.
+- **Link.** Cole o endereco e aperte Enter. Vale o comando inteiro tambem,
+  do jeito que o autor publicou: `wget run https://...` ou
+  `pastebin get AbC123`.
+- **Arrastar.** Solte o arquivo do seu PC em cima do Minecraft, com o
+  computador aberto. Se forem varios, solte todos juntos. Precisa do
+  CC:Tweaked 1.101 ou mais novo.
+- **Recolher.** Programa que ficou solto na raiz do computador aparece em
+  **Soltos no computador**. Adicionar leva para o lugar certo.
 
-## Desenho que muda de tamanho
+Pelo Terminal tambem funciona: depois de um `wget` ou `pastebin`, o Mosaic
+pergunta se e para colocar em Programas. O comando `instalar` com o link
+abre a janela ja preenchida.
 
-Para logo e grafico, que precisam servir em qualquer tamanho, existe o
-vector: figuras descritas por coordenadas, rasterizadas na hora.
+Se o programa de outra pessoa trocar o arquivo que liga o computador, o
+Mosaic avisa e oferece voltar ao que era, sem perder o programa.
 
-  local vector = mosaic.lib("vector")
-  local logo = vector.load("/os/share/vectors/logo.lua")
-  vector.draw(term.current(), logo, 2, 3, 6, 4, colors.black)
+## Publicar
 
-O desenho e uma tabela Lua com vb (a caixa de coordenadas) e as figuras:
-rect, circle, ou d com os comandos M, L e Z. Da para converter de SVG
-com o tools/svg.js do repositorio.
+**No GitHub.** Suba o `.lua` e os arquivos do `@files` na mesma pasta.
+Copie o endereco da pagina do arquivo: o Instalar entende tanto a pagina
+quanto o botao Raw.
 
-Para icone pequeno prefira o .nfp: em 12 x 12 cada ponto e uma decisao
-de desenho, e rasterizar de um desenho grande sempre borra.
+**No Pastebin.** Serve para programa de um arquivo so. Copie o endereco ou
+o codigo.
+
+Ponha o endereco no `@link`. Assim quem recebeu o arquivo por outro
+caminho tambem consegue atualizar.
+
+## Atualizar
+
+Mude o arquivo no GitHub e aumente o `@version`. Quem ja tem abre o
+**Instalar**, escolhe o programa e clica em **Atualizar**.
+
+O que muda e o que esta no cabecalho: arquivo novo entra, arquivo que saiu
+do `@files` e apagado, e o que o programa gravou por conta propria fica. O
+GitHub leva alguns minutos para servir a versao nova.
+
+## Quando da errado
+
+| o que aparece | o que e |
+|---|---|
+| Esse link abre uma pagina | nao e o arquivo; use o botao Raw |
+| Nao e um programa Lua | erro de escrita; a linha vem na mensagem |
+| Falta o arquivo | esta no `@files` mas nao veio; solte todos juntos |
+| Domain not permitted | o servidor do jogo bloqueia esse endereco |
+| attempt to index nil | faltou conferir se algo existe antes de usar |
+
+Se o programa quebrar, a janela dele fica aberta com o erro e o numero da
+linha.
+
+## Antes de publicar
+
+- Abre numa janela pequena, de 26 x 10, sem nada fora do lugar
+- Funciona sem o periferico, dizendo o que falta
+- Funciona na primeira vez, sem nenhum dado gravado
+- Os dados ficam em `/home`
+- `@name`, `@version`, `@about` e `@link` preenchidos
+- Instalou pelo link num computador limpo

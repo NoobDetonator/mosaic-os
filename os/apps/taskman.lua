@@ -1,25 +1,27 @@
 -- Gerenciador de tarefas: lista processos, foca, termina, mata.
 local ui = mosaic.ui
-local theme = mosaic.theme
+local strutil = mosaic.lib("strutil")
 
 local f = ui.form()
-local w, h = term.getSize()
+local list, info, refresh, selectedId
 
+-- "ID, nome, estado": o nome fica com o que sobrar da janela.
+local function row(id, name, state)
+    return string.format("%3s  %s %-7s ", id, ui.pad(name, math.max(6, list.w - 14)), state)
+end
 local function describe(p)
     local state = p.daemon and "servico" or (p.hidden and "oculto" or (p.minimized and "min" or (p.focused and "foco" or "")))
-    return string.format("%3d %-14s %s", p.id, tostring(p.title):sub(1, 14), state)
+    return row(p.id, p.title, state)
 end
 
-f:add(ui.label { x = 1, y = 1, w = "fill", text = " ID  Nome           Estado",
-    bg = theme.accent, fg = theme.accentFg })
-local list, info, refresh, selectedId
+local head = f:add(ui.label { x = 1, y = 1, w = "fill" })
 
 function refresh()
     local items = mosaic.list()
     local keep = list.selected
     list:setItems(items, true)
     if keep and keep > #items then list.selected = #items end
-    info.text = string.format(" %d proc | %d KB livres", #items, math.floor(fs.getFreeSpace("/") / 1024))
+    info.text = string.format(" %d processos | %s livres no disco", #items, strutil.bytes(fs.getFreeSpace("/")))
     f.dirty = true
 end
 
@@ -45,8 +47,9 @@ local bar = ui.row(f, { bottom = 0, items = {
     end },
     { text = "&Atualizar", alt = true, onClick = function() refresh() end },
 } })
-info = f:add(ui.label { x = 1, above = bar, w = "fill", text = "" })
+info = f:add(ui.status { above = bar })
 list = f:add(ui.list { x = 1, y = 2, w = "fill", fillTo = info, render = describe })
+list.onLayout = function() head.text = row("ID", "Nome", "Estado") end
 
 local timer = os.startTimer(1)
 f.onEvent = function(_, ev, id)

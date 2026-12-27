@@ -147,14 +147,16 @@ local function desenhaLista(t, reserva)
         -- A marca de ligado vem ANTES do nome: e' o que a pessoa procura quando esta
         -- filtrando, e no fim da linha ela se perde entre a barra e o numero.
         t.setBackgroundColor(theme.appBg)
-        t.setTextColor(ligadoNome(it.nome) and colors.lime or theme.mutedFg)
+        t.setTextColor(ligadoNome(it.nome) and theme.appFg or theme.mutedFg)
         t.write(ligadoNome(it.nome) and "[x] " or "[ ] ")
         -- Quadradinho na cor que a mesma veia tera no 3D: sem isso a legenda e o desenho
         -- sao dois mundos, e ninguem liga um ao outro.
-        t.setBackgroundColor(geo3d.corDe(it.nome, i))
-        t.write("  ")
+        local cor = geo3d.corDe(it.nome, i)
+        t.setBackgroundColor(cor)
+        t.setTextColor(theme.shadow)
+        t.write(cor == theme.appBg and "\127\127" or "  ")   -- ferro e prata tem a cor do fundo
         t.setBackgroundColor(theme.appBg)
-        t.setTextColor(it.minerio and colors.yellow or theme.mutedFg)
+        t.setTextColor(it.minerio and theme.appFg or theme.mutedFg)
         t.write(" " .. strutil.ellipsis(it.curto, nomeW) ..
             string.rep(" ", math.max(0, nomeW - #strutil.ellipsis(it.curto, nomeW))))
         t.write(string.format("%5d ", it.n))
@@ -182,7 +184,7 @@ local function desenha3D(t, reserva)
 
     if not temPosicao then
         t.setCursorPos(2, 2)
-        t.setTextColor(colors.orange)
+        t.setTextColor(theme.appFg)
         t.write("A analise do chunk nao traz posicao.")
         t.setCursorPos(2, 3)
         t.setTextColor(theme.mutedFg)
@@ -261,7 +263,7 @@ local function desenha3D(t, reserva)
         if ly > limite then break end
         t.setCursorPos(lx, ly)
         t.setBackgroundColor(theme.appBg)
-        t.setTextColor(r.ligado and colors.lime or theme.mutedFg)
+        t.setTextColor(r.ligado and theme.appFg or theme.mutedFg)
         t.write(r.ligado and "x" or " ")
         t.setBackgroundColor(r.cor)
         t.write("  ")
@@ -277,7 +279,7 @@ local function desenha3D(t, reserva)
     if cena.legenda.turtle and ly <= limite then
         t.setCursorPos(lx, ly)
         t.setBackgroundColor(theme.appBg)
-        t.setTextColor(colors.white)
+        t.setTextColor(theme.appFg)
         t.write(" [] " .. strutil.ellipsis(nomeT or "turtle", 14))
     elseif motivo and ly <= limite then
         t.setCursorPos(lx, ly)
@@ -287,8 +289,8 @@ local function desenha3D(t, reserva)
     end
     if cena.cortou then
         t.setCursorPos(1, th)
-        t.setBackgroundColor(theme.appBg)
-        t.setTextColor(colors.orange)
+        t.setBackgroundColor(theme.toastBg)
+        t.setTextColor(theme.toastFg)
         t.write(" cena grande demais: filtre para ver tudo ")
     end
 end
@@ -416,8 +418,7 @@ barra = ui.row(f, { bottom = 0, items = {
     { text = "&Fatia", alt = true, onClick = mudaFatia },
     { text = "A&ncora", alt = true, onClick = mudaAncora },
 } })
-status = f:add(ui.label { x = 1, above = barra, w = "fill", text = "",
-    bg = theme.statusBg, fg = theme.statusFg })
+status = f:add(ui.status { above = barra })
 
 -- ---------------------------------------------------------------- eventos
 
