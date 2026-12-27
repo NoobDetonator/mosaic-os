@@ -75,11 +75,54 @@ local function refocus()
     proc.setFocus(nil)
 end
 
+-- ---------------------------------------------------------------- keep running
+-- spec.keep (true, or a function that answers at that moment) marks what must not stay down: the
+-- desktop, the services and the programs that start with the computer. Stopped by an ERROR, it opens
+-- again by itself. Closed by the person, or finished on its own, it stays closed.
+local revive = {}               -- timer id -> dead process
+
+function proc.kept(p)
+    local keep = p.spec.keep
+    if type(keep) == "function" then return keep() end
+    return keep or false
+end
+
+local function comeBack(p)
+    local spec = p.spec
+    -- Falling again soon after opening makes it wait twice as long, up to a minute: a program that
+    -- cannot run right now must not take over the screen.
+    local soon = os.epoch("utc") - p.born < 60000
+    spec.wait = soon and spec.wait and math.min(60, spec.wait * 2) or 5
+    safeLog("crash", tostring(p.title) .. ": " .. tostring(p.lastError))
+    wm.toast(tostring(p.title) .. " crashed, back in " .. spec.wait .. " s", 5)
+    if not p.hidden and not p.silent then sfx("error") end
+    p.silent = true
+    if p.win and not p.bottom then
+        spec.x, spec.y, spec.w, spec.h = p.x, p.y, p.w, p.h
+        spec.minimized, spec.maximized = p.minimized, p.maximized
+    end
+    revive[os.startTimer(spec.wait)] = p
+end
+
+local function reopen(p)
+    if not proc.kept(p) or (p.path and not fs.exists(p.path)) then return end
+    -- The person did not wait and opened it by hand.
+    for _, q in ipairs(procs) do if p.path and q.path == p.path then return end end
+    local before = proc.focus
+    p.spec.silent = true
+    local q = proc.spawn(p.spec)
+    p.spec.silent, q.silent = nil, nil
+    if p.wall then proc.toMonitor(q, p.wall) end
+    -- Whoever is typing in another window goes on typing there.
+    if before and not before.dead and not q.dead then proc.raise(before) proc.setFocus(before) end
+end
+
 -- ---------------------------------------------------------------- life cycle
 function proc.exit(p)
     if p.dead then return end
     p.dead = true
-    if p.monitor then proc.toScreen(p) end
+    if p.monitor then p.wall = p.monitor.name proc.toScreen(p) end
+    if p.failed and proc.kept(p) then comeBack(p) end
     for i, q in ipairs(procs) do
         if q == p then table.remove(procs, i) break end
     end
@@ -109,6 +152,7 @@ function proc.crash(p, err)
     safeLog("crash", tostring(p.title) .. "\n" .. tb)
     -- A single sound. Without `silent` there would be three: the crashed process closing, the
     -- error, and the error window opening.
+    if proc.kept(p) then p.failed, p.lastError = true, err proc.exit(p) return end
     p.silent = true
     sfx("error")
     proc.exit(p)
@@ -145,6 +189,7 @@ function proc.resume(p, ...)
     if not ok and not (closing and res == "Terminated") then
         proc.crash(p, res)
     elseif not ok or coroutine.status(p.co) == "dead" then
+        if closing then p.failed = nil end
         proc.exit(p)
     else
         p.filter = res
@@ -191,7 +236,7 @@ end
 
 -- ---------------------------------------------------------------- spawn
 -- spec: { title, fn | runPath, args, env, x, y, w, h, hidden, minimized, maximized, chrome, bottom,
---         noclose, popup, term, daemon, holdOnError, titleLocked, onExit, bg, fg }
+--         noclose, popup, term, daemon, holdOnError, titleLocked, onExit, bg, fg, keep, path }
 function proc.spawn(spec)
     local p = {
         id = nextId, title = spec.title or "app", args = spec.args or {},
@@ -200,6 +245,7 @@ function proc.spawn(spec)
         daemon = spec.daemon, holdOnError = spec.holdOnError, silent = spec.silent,
         titleLocked = spec.titleLocked or spec.title ~= nil,
         onExit = spec.onExit, filter = nil,
+        spec = spec, path = spec.path, born = os.epoch("utc"),
     }
     nextId = nextId + 1
     p.env = spec.env or setmetatable({}, { __index = _G })
@@ -232,6 +278,7 @@ function proc.launch(path, args, spec)
     spec = spec or {}
     args = args or {}
     spec.runPath = SHELL
+    spec.path = path
     spec.args = pack(RUNNER, path, table.unpack(args, 1, args.n or #args))
     spec.title = spec.title or (fs.getName(path):gsub("%.lua$", ""))
     if spec.holdOnError == nil then spec.holdOnError = true end
@@ -263,7 +310,7 @@ end
 
 -- Background service (no window).
 function proc.daemon(name, path, args)
-    return proc.launch(path, args, { title = name, hidden = true, daemon = true, holdOnError = false })
+    return proc.launch(path, args, { title = name, hidden = true, daemon = true, keep = true })
 end
 
 function proc.list() return procs end
@@ -546,6 +593,10 @@ function proc.step()
     if name == "timer" and ev[2] == clockTimer then
         clockTimer = os.startTimer(1)
         if wm.clockChanged() then dirty = true end
+    elseif name == "timer" and revive[ev[2]] then
+        local p = revive[ev[2]]
+        revive[ev[2]] = nil
+        reopen(p)
     elseif name == "term_resize" then
         if wm.resize() then
             for _, p in ipairs(procs) do
@@ -677,7 +728,10 @@ function api.setTitle(id, t)
     local p = byId[id or (proc.current and proc.current.id)]
     if p then p.title = tostring(t) p.titleLocked = true dirty = true end
 end
-function api.holdOnError() return proc.current and proc.current.holdOnError or false end
+function api.holdOnError()
+    local p = proc.current
+    return p ~= nil and p.holdOnError == true and not proc.kept(p)
+end
 -- Which monitor this app is on, or nil if it is on the computer screen.
 --
 -- An app MUST know it went to a wall: there is no keyboard there, and `monitor_touch` is only a
@@ -711,4 +765,12 @@ function api.pointer() return wm.pointer end
 function api.togglePointer() proc.togglePointer() end
 
 _G.mosaic = api
+
+-- The ROM shell prints the error of a program and hands it to no one. Kept here so the crash log can
+-- say why, even for a service with no window or an app on a wall.
+local romPrintError = printError
+function _G.printError(...)
+    if proc.current then proc.current.lastError = tostring((...)) end
+    return romPrintError(...)
+end
 return proc

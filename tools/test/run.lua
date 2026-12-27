@@ -395,13 +395,25 @@ do
     pump()
     check(fsxT.read("/apps/game/data.txt") == "7" and programs.find("game") ~= nil, "dragging did not install everything")
     check(screen():find("Your programs", 1, true) ~= nil, "the list did not show the new program")
+    -- @startup only asks: the person decides.
+    proc.resume(ap, "file_transfer", { getFiles = function()
+        return { file("pump.lua", "-- @name Pump\n-- @startup yes\nprint(1)") }
+    end })
+    pump()
+    os.queueEvent("key", keys.enter, false)
+    pump()
+    check(screen():find("open with the computer", 1, true) ~= nil and not registry.startsUp({ id = "user:pump" }),
+        "a program with @startup must ask first")
+    os.queueEvent("key", keys.enter, false)
+    pump()
+    check(registry.startsUp({ id = "user:pump" }), "accepting did not put it in the startup list")
     proc.kill(ap)
     pump()
 
     check(programs.create("My Test") == "/apps/my-test.lua" and load(fsxT.read("/apps/my-test.lua"), "=t", "t", {}),
         "the New program template is not Lua")
     registry.seed()
-    for _, id in ipairs({ "good-garden", "game", "my-test" }) do check(programs.remove(id), "did not remove " .. id) end
+    for _, id in ipairs({ "good-garden", "game", "my-test", "pump" }) do check(programs.remove(id), "did not remove " .. id) end
     registry.seed()
     check(#programs.list() == 0 and linksOf("user:good-garden") == 0, "removing left a program or shortcut behind")
     check(programs.linkOf({ id = "good-garden", meta = {} }) == nil, "removing left the link behind")
@@ -1234,6 +1246,109 @@ do
     spk.speakerQueueSize, spk.speakerIsPlaying, spk.speakerElapsedSamples = nil, nil, nil
     spk.speakerPause, spk.speakerResume = nil, nil
     os.epoch, audioLib.decoder = oldEpoch, oldDecoder
+end
+
+-- 23. Programs that start with the computer: an error brings them back, closing them does not.
+do
+    fsx.write("/apps/reactor.lua", "-- @name Reactor\nwhile true do local ev = os.pullEvent()\n"
+        .. "if ev == 'leak' then error('coolant leak', 0) elseif ev == 'done' then return end end\n")
+    fsx.write("/service.lua", "os.pullEvent('leak') error('no signal', 0)")
+    -- The wait is caught and fired by hand: nobody waits 5 s here.
+    local realTimer, waiting = os.startTimer, {}
+    os.startTimer = function(s)
+        local id = realTimer(s)
+        if s >= 5 then waiting[#waiting + 1] = { id = id, s = s } end
+        return id
+    end
+    local function wake()
+        for _, w in ipairs(waiting) do os.queueEvent("timer", w.id) end
+        waiting = {}
+        pump()
+    end
+    local function running(path)
+        local found
+        for _, p in ipairs(proc.list()) do if p.path == path then found = p end end
+        return found
+    end
+    local function fire(ev) os.queueEvent(ev) pump() end
+    local R = "/apps/reactor.lua"
+    local app = registry.byId("user:reactor")
+
+    registry.open(app) pump()
+    fire("leak")
+    check(running(R) and running(R).failed and screen():find("coolant leak", 1, true) ~= nil,
+        "a common program must hold the window with the error")
+    proc.terminate(running(R)) pump()
+    check(#waiting == 0, "a common program must not come back")
+
+    registry.setStartup(app, true)
+    check(registry.startsUp(app) and #settings.get("mosaic.autostart") == 1, "the choice was not saved")
+    registry.startAll() pump()
+    check(running(R) ~= nil and running(R).title == "Reactor", "it did not open with the computer")
+    local other = proc.launch("/hello.lua", {}, { title = "Typing" }) pump()
+    fire("leak")
+    check(not running(R) and #waiting == 1 and waiting[1].s == 5, "the crash did not schedule the return")
+    check((fsx.read("/os/var/log/crash.log") or ""):find("Reactor: coolant leak", 1, true) ~= nil,
+        "the reason of the crash is not in the log")
+    wake()
+    check(running(R) ~= nil, "it did not come back after the crash")
+    check(proc.focus == other, "coming back stole the keyboard from the window in use")
+    fire("leak")
+    check(waiting[1] and waiting[1].s == 10, "falling again soon must wait longer")
+    local byHand = registry.open(app) pump()
+    wake()
+    local copies = 0
+    for _, p in ipairs(proc.list()) do if p.path == R then copies = copies + 1 end end
+    check(copies == 1 and running(R).id == byHand, "it opened twice")
+
+    proc.terminate(running(R)) pump()
+    check(not running(R) and #waiting == 0, "closing it must be final")
+    registry.open(app) pump() fire("done")
+    check(not running(R) and #waiting == 0, "a program that ended on its own must not come back")
+    registry.open(app) pump() fire("leak")
+    registry.setStartup(app, false)
+    wake()
+    check(not running(R), "unticking it must stop the returns")
+    proc.kill(other) pump()
+
+    proc.daemon("service", "/service.lua") pump()
+    fire("leak")
+    check(not running("/service.lua") and #waiting == 1, "a service that crashed was not scheduled")
+    check((fsx.read("/os/var/log/crash.log") or ""):find("service: no signal", 1, true) ~= nil,
+        "the crash of a service left no trace")
+    wake()
+    check(running("/service.lua") ~= nil, "the service did not come back")
+    proc.kill(running("/service.lua")) pump()
+    os.startTimer = realTimer
+
+    -- The list in Settings: one click ticks it.
+    local st = proc.launch("/os/apps/settings.lua", {}, { title = "Settings", x = 1, y = 1, w = wm.W, h = wm.H - 2 })
+    pump()
+    os.queueEvent("mouse_click", 1, 3, 3) os.queueEvent("mouse_up", 1, 3, 3) pump()
+    check(screen():find("[ ] Reactor", 1, true) ~= nil, "Settings does not list the program")
+    os.queueEvent("mouse_click", 1, 14, 6) os.queueEvent("mouse_up", 1, 14, 6) pump()
+    check(registry.startsUp(app) and screen():find("[x] Reactor", 1, true) ~= nil, "the click did not tick it")
+    check(screen():find("Opens with the PC", 1, true) ~= nil, "clicking the list scrolled its explanation away")
+    proc.kill(st) pump()
+
+    registry.seed()
+    fs.delete(R)
+    registry.seed()
+    check(not registry.startsUp(app), "a removed program stayed in the startup list")
+    fs.delete("/service.lua")
+
+    -- startup.lua: what it does when Mosaic stops with nobody near.
+    local function startup(ran, event)
+        local env = setmetatable({ print = function() end, printError = function() end, sleep = function() end,
+            shell = { run = function() return ran end },
+            os = setmetatable({ startTimer = function() return 7 end,
+                pullEventRaw = function() return event, 7 end,
+                reboot = function() error("rebooted", 0) end }, { __index = os }) }, { __index = _G })
+        return select(2, pcall(load(fsx.read("/startup.lua"), "=startup", "t", env)))
+    end
+    check(startup(false, "timer") == "rebooted", "after a kernel error the computer must restart by itself")
+    check(startup(false, "key") == nil, "a key must leave the person in the shell")
+    check(startup(true, "timer") == nil, "leaving to the shell on purpose must not restart")
 end
 
 -- Result

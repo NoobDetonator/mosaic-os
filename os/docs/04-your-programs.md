@@ -76,6 +76,7 @@ It goes at the top of the file, in comments. Everything is optional.
 | `@icon` | a `.nfp` of the program, or the name of a system icon |
 | `@files` | the other files of the program, separated by commas |
 | `@link` | where it updates from |
+| `@startup` | `yes` asks, on install, to open with the computer |
 
 Mosaic stops reading at the first line of code: a field after it does not
 count.
@@ -198,17 +199,25 @@ ends. Wait for a key at the end to leave time to read.
 
 ## Starting with the computer
 
-Run this once, in the program or in `lua` in the Terminal:
+Anyone can tick your program in Settings, Startup. If it only makes sense
+always on, like a reactor control, ask for it in the header, and Install
+offers it to the person:
 
 ```lua
-settings.set("mosaic.autostart", {
-  "/apps/garden.lua",
-})
-settings.save()
+-- @name    Reactor
+-- @startup yes
 ```
 
-There is one list for the whole computer: this command replaces the one
-that was there.
+A program that starts with the computer opens again when it stops with an
+error. So:
+
+- If a machine is missing, stop with `error("no reactor")`. Right after a
+  restart the machines may take a moment to show up, and the next try finds
+  them.
+- Save to disk what you cannot lose. It starts from the beginning each time.
+- Ending without an error means "I am done", and it does not come back.
+- While it is down, nobody is in control. Leave the machine in a safe state
+  if that matters.
 
 ## Installing
 

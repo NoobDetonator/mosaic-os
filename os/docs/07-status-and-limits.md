@@ -36,9 +36,13 @@ server.
 
 ## What to do when it goes wrong
 
-If the system does not start, create the file /os/safemode from the ROM
-shell (edit /os/safemode and save it empty). The boot steps aside and you
-land in the shell. Delete the file to go back to normal.
+If the system stops with an error, the computer restarts by itself in 15
+seconds. Press any key before that to stay in the ROM shell. There, create
+the file /os/safemode (edit /os/safemode and save it empty): the boot steps
+aside until you delete it.
+
+An update cut in half by a restart is undone on the next start, and the
+version from before opens.
 
 If a program freezes, Tasks closes it. If the whole screen looks wrong,
 Ctrl+Esc opens the Start menu and you can restart from there.

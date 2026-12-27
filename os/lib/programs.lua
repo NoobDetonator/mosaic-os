@@ -14,6 +14,7 @@
 --   -- @icon    farm.nfp                       a 12x12 file of the program, or a system icon name
 --   -- @files   farm.nfp, lib/water.lua        what else to download, relative to the link's folder
 --   -- @link    https://.../farm.lua           where to update from
+--   -- @startup yes                            asks, on install, to open with the computer
 --
 -- An expected failure (wrong link, full disk) comes back as `nil, reason`; nothing here raises.
 local fsx = require("lib.fsx")

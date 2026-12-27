@@ -44,8 +44,8 @@
     },
     {
       "path": "os/apps/install.lua",
-      "sha1": "7688aa20bbe76d2034ef4df755596c0d47d2fa1e",
-      "size": 8499
+      "sha1": "b3fc4d92856e5b89be2643517f87adc8d80304c5",
+      "size": 8734
     },
     {
       "path": "os/apps/launcher.lua",
@@ -84,8 +84,8 @@
     },
     {
       "path": "os/apps/registry.lua",
-      "sha1": "32f166bbeca4562bd29a793984dbb0154fe066ed",
-      "size": 10007
+      "sha1": "f4d7e71ac21e5f95e487ad64a84a8da8953e14f5",
+      "size": 11182
     },
     {
       "path": "os/apps/remote.lua",
@@ -94,8 +94,8 @@
     },
     {
       "path": "os/apps/settings.lua",
-      "sha1": "7dd97bea65161cc406fa904d77126e8dbc0df359",
-      "size": 10017
+      "sha1": "f40086525f8b2a750a5e7ab1bb33dcdddc8ad63d",
+      "size": 10991
     },
     {
       "path": "os/apps/taskman.lua",
@@ -104,18 +104,18 @@
     },
     {
       "path": "os/boot.lua",
-      "sha1": "a8f4bfe27e8e69ed64857273d2df07946c99d4ee",
-      "size": 5028
+      "sha1": "721b6660b6b8b707471fd09e9de6da099fbf039c",
+      "size": 5103
     },
     {
       "path": "os/docs/01-getting-started.md",
-      "sha1": "9595c4d47f13323351ab1f1df16d9ff19da7a5da",
-      "size": 3811
+      "sha1": "2bb423d3db27ec21775177bbdfa93cb21d95375a",
+      "size": 4711
     },
     {
       "path": "os/docs/02-apps.md",
-      "sha1": "ed1c01da3e4d54ddaf9ef0d5be2705715f4735eb",
-      "size": 3228
+      "sha1": "758fb4719c397ec3cbcc1e56ffbcac3a63ff6888",
+      "size": 3349
     },
     {
       "path": "os/docs/03-network-and-relay.md",
@@ -124,8 +124,8 @@
     },
     {
       "path": "os/docs/04-your-programs.md",
-      "sha1": "baffa27f668967a376bd10eb57e56869c36e42fb",
-      "size": 8802
+      "sha1": "f4cc5c2a46f97b2e4b94c31ea9475b3238143fda",
+      "size": 9342
     },
     {
       "path": "os/docs/04b-interface.md",
@@ -144,8 +144,8 @@
     },
     {
       "path": "os/docs/07-status-and-limits.md",
-      "sha1": "4b5f3636b53e4cce97768d9f520228460c3f7658",
-      "size": 1852
+      "sha1": "71dd303dbf1e034e6c594af28bdf68932b00896a",
+      "size": 2000
     },
     {
       "path": "os/docs/10-sound-and-music.md",
@@ -169,8 +169,8 @@
     },
     {
       "path": "os/kernel/get.lua",
-      "sha1": "e436e2401e9e48ba181de093f29f4d0fae6fd0b7",
-      "size": 4607
+      "sha1": "109dde41a9f223a47388eecf4e57fcc936f3c873",
+      "size": 4820
     },
     {
       "path": "os/kernel/palette.lua",
@@ -179,13 +179,13 @@
     },
     {
       "path": "os/kernel/proc.lua",
-      "sha1": "c686d0366ddd8d4bc3e3ee3709f911d3f5ae64bb",
-      "size": 28967
+      "sha1": "19b5aa12d7a0fcdde3d89aef32406aaa66e48a5d",
+      "size": 31684
     },
     {
       "path": "os/kernel/runner.lua",
-      "sha1": "19db49412b6366b7c334fcb233ff5baf1f37d14f",
-      "size": 458
+      "sha1": "9273d6e6990577df47dba0a99a9d7dedd724d9ab",
+      "size": 639
     },
     {
       "path": "os/kernel/theme.lua",
@@ -284,8 +284,8 @@
     },
     {
       "path": "os/lib/programs.lua",
-      "sha1": "e40a0b9ba33c1aec3bd8d397106857c1a4c2d124",
-      "size": 15014
+      "sha1": "6a05604491120be8d9eca6a30ff505a23565d892",
+      "size": 15106
     },
     {
       "path": "os/lib/props.lua",
@@ -464,8 +464,8 @@
     },
     {
       "path": "startup.lua",
-      "sha1": "f801b04b8f5d4d08431e394cd1fcd31aefef4f07",
-      "size": 933
+      "sha1": "062e55fc6ff17ea8eaab5a3ec2a3f8a0a5d54c1e",
+      "size": 1488
     }
   ]
 }

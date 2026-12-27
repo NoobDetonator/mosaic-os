@@ -73,8 +73,35 @@ function registry.open(app)
     if not app then return end
     if app.action == "shell" then return mosaic.shell() end
     if app.path then
-        return mosaic.launchWith({ title = app.name, w = app.w, h = app.h }, app.path,
-            table.unpack(app.args or {}))
+        -- However it was opened, a program that starts with the computer comes back after an error.
+        return mosaic.launchWith({ title = app.name, w = app.w, h = app.h,
+            keep = function() return registry.startsUp(app) end }, app.path, table.unpack(app.args or {}))
+    end
+end
+
+-- ---------------------------------------------------------------- starting with the computer
+-- mosaic.autostart is a list of app ids; the path of a file also works.
+local function autostart() return settings.get("mosaic.autostart") or {} end
+
+function registry.startsUp(app)
+    for _, v in ipairs(autostart()) do if v == app.id or v == app.path then return true end end
+    return false
+end
+
+function registry.setStartup(app, on)
+    local new = {}
+    for _, v in ipairs(autostart()) do if v ~= app.id and v ~= app.path then new[#new + 1] = v end end
+    if on then new[#new + 1] = app.id end
+    settings.set("mosaic.autostart", new)
+    settings.save()
+end
+
+function registry.startAll()
+    for _, v in ipairs(autostart()) do
+        local app
+        for _, a in ipairs(registry.all()) do if a.id == v or a.path == v then app = a end end
+        if app then registry.open(app)
+        elseif fs.exists(v) then mosaic.launchWith({ keep = true }, v) end
     end
 end
 
@@ -177,6 +204,7 @@ function registry.seed()
                 if spec and spec.app == id then fs.delete(dir .. "/" .. name) end
             end
         end
+        registry.setStartup({ id = id }, false)
         seeded[id] = nil
         changed = true
     end

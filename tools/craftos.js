@@ -271,6 +271,7 @@ if (cmd === 'test') {
   // covering the most dangerous part of the OS: the update that swaps files underneath it.
   function suite(script, timeout) {
     resetComputer();
+    fs.copyFileSync(path.join(ROOT, 'startup.lua'), path.join(COMPUTER, 'startup.lua'));
     const { out, status } = run([...mounts(true), '--script', path.join(ROOT, 'tools', 'test', script)], timeout);
     const result = out.replace(/\r/g, '').split('\n')
       .map((l) => l.replace(/\s+$/, ''))

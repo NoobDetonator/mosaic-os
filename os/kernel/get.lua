@@ -41,6 +41,10 @@ local function put(main, link)
     if plan then done, err = programs.install(plan) end
     if not done then printError(err) return false end
     say(colors.lime, done.name .. " is in Programs. Here in the Terminal: " .. done.id)
+    if plan.meta.startup == "yes" and not plan.old
+        and ask("It asks to open with the computer, and again if it crashes. Allow?") then
+        registry.setStartup({ id = "user:" .. done.id }, true)
+    end
     mosaic.emit("apps_changed")
     return true
 end

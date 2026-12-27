@@ -34,7 +34,7 @@ That means CC:Tweaked ~1.95–1.101 and **Lua 5.1 (Cobalt)**. Advanced Periphera
 ## Architecture (summary)
 
 ```
-startup.lua        -> pcall(shell.run, "/os/boot.lua"); falls back to the ROM shell
+startup.lua        -> undoes an interrupted update, runs /os/boot.lua; on an error restarts in 15 s (a key stays in the shell)
 os/boot.lua        -> settings, migrate, package.path, wm.init(term.current()), proc.init, desktop + daemons, proc.run()
 os/kernel/proc.lua -> scheduler: spawn/launch/resume/kill/terminate/setFocus/raise/list/step/run; multishell-compatible
 os/kernel/wm.lua   -> offscreen canvas (window.create(root,1,1,W,H,false)), z-order, hitTest, drag/resize, taskbar, screenshot
@@ -69,6 +69,12 @@ Kernel facts that are not obvious:
 - **The X closes at once** (`proc.terminate`): it sends `terminate`, gives the program that single resume to
   clean up, and kills it. Without the `kill`, the ROM shell swallowed the event, wrote "Terminated" and the
   window stayed. "Terminated" on a requested close is not a crash and opens no error window.
+- **`spec.keep` = comes back after an ERROR** (`comeBack`/`reopen` in `proc.lua`): desktop, services and whoever is in
+  `mosaic.autostart` (app ids; a path also works). Closed by the person or ended on its own = final. It may be a function,
+  asked at the moment of the crash. A kept program never holds the window with the error: nobody may be there to press a key.
+- **`shell.run` does not raise**: it prints and returns `false`. `startup.lua` restarts the computer on that; the
+  `pcall` that used to be there never caught anything. For the same reason the crash message comes from `_G.printError`.
+- **CC only turns back on a computer that was on** (`TileComputerBase`: `fresh && on`), and only when the chunk loads.
 - **A new frame only when a program wrote to its window** (`watchDraws` in `proc.lua`). Whoever changes the screen
   another way (title, focus, notice, `p.minimized`) must set `dirty`. Idle for 120 s: it was 264 frames, now zero.
 - **New window: 70% of the screen, at least 46x14**, on the first cascade step no open window is using. A taskbar
@@ -129,7 +135,7 @@ Kernel facts that are not obvious:
 ## Disk and install
 
 - **The computer's disk is 1,000,000 bytes, and CC charges at least 500 per file AND per folder.** `/rom` does not
-  count. The system is 93 files and 552 KB in CC's own accounting (`node tools/manifest.js` prints it).
+  count. The system is 93 files and 560 KB in CC's own accounting (`node tools/manifest.js` prints it).
 - **The installer checks the space before writing the first byte**: it adds `max(500, size)` from the manifest and
   subtracts what is already on disk. Before that, "Out of space" at file 56 of 95 left the computer half installed.
 - **CraftOS-PC's `computerSpaceLimit` does not work** (2.8.3). To test low disk, replace `fs.getFreeSpace`.

@@ -94,6 +94,26 @@ remaps some of the 16 CC colours, so ROM programs like paint show those
 colours while Mosaic is running. Leaving through the Start menu brings the
 normal colours back.
 
+## Always on
+
+CC turns a computer that was on back on by itself when the server
+restarts or its chunk loads again. Mosaic then opens the programs you
+ticked in Settings, Startup.
+
+Those programs also open again if they crash: after 5 seconds, then 10,
+20, up to a minute if they keep crashing. Close one with the x and it stays
+closed until the next start. What went wrong is written in
+/os/var/log/crash.log.
+
+Three things Mosaic cannot do:
+
+- Run in an unloaded chunk. Nothing runs there. To never stop, force-load
+  the chunk of the computer and of the machines it controls, for example on
+  the FTB Chunks map.
+- Turn itself on after Shut down. A computer that was off stays off.
+- Remember what a program was doing. It starts from the beginning, so it
+  must save to disk whatever it needs.
+
 ## If something freezes
 
 Every program is a cooperative coroutine. If one of them loops without
@@ -104,7 +124,10 @@ Open Tasks from the menu to see what is running and close the culprit.
 
 ## If the system does not start
 
-Create the file /os/safemode and restart: the startup skips Mosaic and
-leaves you in the ROM shell. Delete the file to go back to normal.
+If Mosaic itself stops with an error, the computer restarts in 15 seconds.
+Press any key before that to stay in the ROM shell.
+
+There, create the file /os/safemode and restart: the startup skips Mosaic.
+Delete the file to go back to normal.
 
 From there you can run the installer again or use edit to investigate.

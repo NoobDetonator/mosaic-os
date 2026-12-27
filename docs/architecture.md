@@ -8,12 +8,13 @@ seconds without yielding.
 ## Boot
 
 ```
-startup.lua      pcall(shell.run, "/os/boot.lua"), falling back to the ROM shell
-os/boot.lua      settings → palette → wm.init → proc.init → desktop → daemons → proc.run()
+startup.lua      undoes an interrupted update → shell.run("/os/boot.lua") → on an error, restarts
+os/boot.lua      settings → palette → wm.init → proc.init → desktop → daemons → startup programs → proc.run()
 ```
 
-`startup.lua` is deliberately tiny and defensive: if `boot.lua` throws, you land in the ROM shell
-instead of an unbootable computer. Creating `/os/safemode` skips the boot entirely.
+`startup.lua` is deliberately tiny and defensive. `shell.run` does not raise: it prints the error and
+returns false. When that happens the computer restarts after 15 seconds, because in the game there may be
+nobody near; any key stays in the ROM shell. Creating `/os/safemode` skips the boot entirely.
 
 **Order matters in exactly one place, and it cost time to learn.** The palette is applied to the
 root terminal *before* `wm.init` creates the canvas. The reason is in the compositor, below.
@@ -60,6 +61,12 @@ Scheduling is **cooperative**. There is no preemption, so every loop must yield 
 `sleep`) or CC aborts the computer after ~7 seconds. Events are routed rather than broadcast:
 keyboard goes to the focused process, mouse goes through hit-testing, and anything the kernel
 doesn't recognise is broadcast to everyone.
+
+`spec.keep` marks what must not stay down: the desktop, the services, and the programs in
+`mosaic.autostart`. It is `true` or a function, asked at the moment of the crash, so unticking a program
+in Settings also stops its returns. The rule is **only an error brings a process back**: closing it, or
+finishing on its own, is final. The ROM shell prints a program's error and tells no one, so `runner.lua`
+sets `p.failed` and a wrapper around `printError` keeps the message for `/os/var/log/crash.log`.
 
 `spec.term` lets a process have a terminal that isn't its desktop window. The relay daemon uses that
 for a headless remote shell; wall screens use it for monitors.

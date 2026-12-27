@@ -6,7 +6,7 @@ Basalt, no Pine3D, no external dependencies at all. Target: **Minecraft 1.16.5 /
 
 ![version](https://img.shields.io/badge/version-0.2.0%20"Tessera"-blue)
 ![lua](https://img.shields.io/badge/Lua-5.1-000080)
-![tests](https://img.shields.io/badge/self--check-535%20checks-008080)
+![tests](https://img.shields.io/badge/self--check-564%20checks-008080)
 
 ![Desktop](docs/img/desktop.png)
 
@@ -44,7 +44,7 @@ reboot
 
 The installer saves any pre-existing `/startup.lua` as `/startup.old.lua` before overwriting it.
 
-The system is 93 files and takes 552 KB of the computer's 977 KB.
+The system is 93 files and takes 560 KB of the computer's 977 KB.
 
 ### Updating
 
@@ -57,6 +57,18 @@ wget run https://raw.githubusercontent.com/NoobDetonator/mosaic-os/master/instal
 Both compare file by file and download only what changed. Updates are **transactional**: if a write
 fails halfway through, the original file comes back. They only touch `/os` — programs you installed
 (`/apps`) and your files (`/home`) stay as they are.
+
+### Always on
+
+CC turns a running computer back on when the server restarts or its chunk loads again. On top of that:
+
+- **Settings → Startup** picks the programs that open with the computer. If one crashes it opens again,
+  waiting 5 s, then 10, up to a minute. Closing it is final until the next start.
+- The background services and the desktop come back the same way.
+- If Mosaic itself crashes, the computer restarts after 15 s (any key stays in the shell).
+- An update cut in half by a restart is undone on the next start.
+
+Nothing runs in an unloaded chunk, so a computer that must never stop needs its chunk force-loaded.
 
 ### If something breaks
 
@@ -83,6 +95,8 @@ A program is one `.lua` file with a header:
 -- @files   todo.nfp
 -- @link    https://raw.githubusercontent.com/…/todo.lua
 ```
+
+A program that should always run adds `-- @startup yes`, and Install offers to open it with the computer.
 
 That is the whole packaging format. The header gives it a name, an icon, a window size and a place
 to update from; there is no installer to write.

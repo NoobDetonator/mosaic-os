@@ -42,6 +42,14 @@ fs.makeDir("/.mosaic-update/old")
 fs.move("/os/regression.txt","/.mosaic-update/old/1")
 update.recover()
 check(read("/os/regression.txt")=="new","crash recovery restores the backup")
+-- The same, when it is the computer that went off: startup.lua undoes it and boots.
+put("/.mosaic-update/plan.json",textutils.serialiseJSON({files={{target="/os/regression.txt",existed=true}}}))
+fs.makeDir("/.mosaic-update/old")
+fs.move("/os/regression.txt","/.mosaic-update/old/1")
+local booted
+local bootEnv=setmetatable({shell={run=function(path) booted=path return true end}},{__index=_G})
+load(read("/startup.lua"),"=startup","t",bootEnv)()
+check(booted=="/os/boot.lua" and read("/os/regression.txt")=="new" and not fs.exists("/.mosaic-update"),"startup recovers an interrupted update and boots")
 fs.delete("/os/regression.txt")
 
 -- Updating the system never touches what the person installed or saved.
@@ -111,6 +119,14 @@ local got=programs.find("regwget")
 check(got and not fs.exists("/regwget.lua"),"wget goes to Programs and leaves the root")
 check(programs.linkOf(got)=="https://x.test/regwget.lua","wget remembers the link for updates")
 programs.remove("regwget")
+local registry=require("apps.registry")
+site["https://x.test/regpump.lua"]="-- @startup yes\nprint('hi')"
+terminal("wget https://x.test/regpump.lua",{"","n"})
+check(programs.find("regpump") and not registry.startsUp({id="user:regpump"}),"refusing @startup in the Terminal is respected")
+programs.remove("regpump")
+terminal("wget https://x.test/regpump.lua",{"","y"})
+check(registry.startsUp({id="user:regpump"}),"accepting @startup in the Terminal puts it in the list")
+programs.remove("regpump");registry.setStartup({id="user:regpump"},false)
 put("/startup.lua","shell.run('/os/boot.lua')")
 site["https://x.test/setup.lua"]="local h=fs.open('/startup.lua','w') h.write('print(9)') h.close() fs.makeDir('/reggame') h=fs.open('/reggame/open.lua','w') h.write('print(1)') h.close()"
 terminal("wget run https://x.test/setup.lua",{"y","reggame/open.lua"})

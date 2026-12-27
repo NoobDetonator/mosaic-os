@@ -68,6 +68,25 @@ put(ui.checkbox {
 })
 hint("Enter saves the name. The wallpaper is the file /home/wallpaper.nfp.")
 
+-- ---------------------------------------------------------------- startup
+topic("startup", "Startup")
+put(ui.text { w = REST, h = 3, text = "Opens with the PC, and again if it crashes.", fg = theme.mutedFg,
+    focusable = false, scrollable = false }, 3)
+local registry = mosaic.require("apps.registry")
+local mine, system = {}, {}
+for _, app in ipairs(registry.all()) do
+    local group = app.id:match("^user:") and mine or system
+    if app.path then group[#group + 1] = { app = app } end
+end
+for _, it in ipairs(system) do mine[#mine + 1] = it end      -- the person's own come first
+-- 1 - y: down to the edge of the window, without covering the text above.
+put(ui.list { w = REST, h = 1 - y, items = mine, activateOnClick = true,
+    render = function(it) return (registry.startsUp(it.app) and "[x] " or "[ ] ") .. it.app.name end,
+    onActivate = function(_, it)
+        registry.setStartup(it.app, not registry.startsUp(it.app))
+        f.dirty = true
+    end })
+
 -- ---------------------------------------------------------------- sound
 topic("sound", "Sound")
 local audio = mosaic.lib("audio")

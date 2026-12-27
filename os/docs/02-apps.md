@@ -61,7 +61,10 @@ where you kill a frozen program.
 ## Settings
 
 The topics are in the list on the left: General (computer name, taskbar
-clock and wallpaper), Sound, Relay, Network and Cluster.
+clock and wallpaper), Startup, Sound, Relay, Network and Cluster.
+
+Startup has the programs that open with the computer. Click one to tick it.
+See Always on, in Getting started.
 
 In Advanced, the See all button lists everything that starts with mosaic.
 and lets you edit it by hand.

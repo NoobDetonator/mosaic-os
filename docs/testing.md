@@ -16,15 +16,15 @@ Current expected output:
 
 ```
 lint         60 files, 0 problem(s)
-test.js      Kernel self-check: 494 ok, 0 failures
+test.js      Kernel self-check: 518 ok, 0 failures
 layout       0 problems at each of the three sizes
-craftos      Kernel self-check: 497 ok, 0 failures
-             Regression self-check: 38 ok, 0 failures
+craftos      Kernel self-check: 521 ok, 0 failures
+             Regression self-check: 43 ok, 0 failures
 music        20 ok, 0 failures
 relay        21 ok, 0 failures
 ```
 
-The emulator reports 494 and the real ROM 497. That difference is not a bug: three checks only run
+The emulator reports 518 and the real ROM 521. That difference is not a bug: three checks only run
 where `cc.audio.dfpwm` exists, and the JS emulator's ROM doesn't have it. **A suite that quietly
 skips a check with a fake pass is worse than one that skips it visibly.**
 

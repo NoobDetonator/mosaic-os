@@ -68,7 +68,7 @@ require("apps.registry").seed()
 -- Desktop: a window with no title, always at the back, that does not close.
 proc.launch("/os/apps/desktop.lua", {}, {
     title = "Desktop", chrome = false, bottom = true, noclose = true,
-    x = 1, y = 1, w = wm.W, h = wm.H - 1, holdOnError = true, bg = theme.desktopBg, fg = theme.desktopFg,
+    x = 1, y = 1, w = wm.W, h = wm.H - 1, keep = true, bg = theme.desktopBg, fg = theme.desktopFg,
 })
 
 -- Services
@@ -82,20 +82,23 @@ end
 -- With no relay and no speaker it just waits for events, and the app says what is missing.
 proc.daemon("musicd", "/os/net/musicd.lua")
 
--- User autostart
-for _, path in ipairs(settings.get("mosaic.autostart") or {}) do
-    if fs.exists(path) then proc.launch(path) end
-end
+require("apps.registry").startAll()
 
 -- It is on. With no speaker attached this is silence, not an error.
 pcall(function() require("lib.audio").sfx("boot") end)
 
-proc.run()
+local ok, err = pcall(proc.run)
 
--- Left the kernel (mosaic.exitToShell): gives back the stock colours and returns to the ROM shell.
+-- Left the kernel (mosaic.exitToShell, or a kernel error): gives back the stock colours and returns
+-- to the ROM shell.
+term.redirect(root)
 palette.restore(root)
 root.setBackgroundColor(colors.black)
 root.setTextColor(colors.white)
 root.clear()
 root.setCursorPos(1, 1)
+if not ok then
+    proc.log("KERNEL " .. tostring(err))
+    error(err, 0)      -- startup.lua restarts the computer
+end
 print(version.name .. ": back to the ROM shell. Type 'reboot' to restart the OS.")

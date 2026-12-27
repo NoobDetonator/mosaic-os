@@ -66,6 +66,10 @@ local function install(main, link, extras)
     if not ui.confirm(text, "Install", { w = 40 }) then f.dirty = true return end
     local p, why = programs.install(plan)
     if not p then return warn(why) end
+    if m.startup == "yes" and not old and ui.confirm(p.name
+        .. " asks to open with the computer, and again if it crashes. Allow?", "Install", { w = 40 }) then
+        registry.setStartup({ id = "user:" .. p.id }, true)
+    end
     mosaic.notify(p.name .. " is in Programs")
     changed()
     return true
