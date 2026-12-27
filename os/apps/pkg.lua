@@ -67,6 +67,6 @@ local bar=ui.row(f,{bottom=0,items={
     {text="&Atualizar",onClick=aplicar},
     {text="&Programas",alt=true,onClick=programas},
 }})
-status=f:add(ui.label{x=1,above=bar,w="fill",text=" Verifique para comecar.",bg=theme.taskbarBg,fg=theme.taskbarFg})
+status=f:add(ui.label{x=1,above=bar,w="fill",text=" Verifique para comecar.",bg=theme.statusBg,fg=theme.statusFg})
 list=f:add(ui.list{x=1,y=5,w="fill",fillTo=status,render=function(it) return it.target end})
 f:run()

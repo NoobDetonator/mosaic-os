@@ -365,7 +365,7 @@ function proc.toMonitor(p, name)
         -- O monitor tem paleta PROPRIA: sem isto o app sai com as cores erradas na parede.
         -- O apps/mirror.lua ja tinha descoberto isso; o reactor.lua nunca aplicou.
         local palette = require("kernel.palette")
-        if palette.enabled() then palette.apply(alvo.p) end
+        palette.apply(alvo.p)
         alvo.scale = require("lib.hal").fitMonitor(alvo.p, 26, 8, 56)
         -- A escala muda o tamanho em caracteres, entao o que hal.monitors() mediu ja e'
         -- velho. Sem reler aqui, o menu mostraria o tamanho de antes de encaixar.

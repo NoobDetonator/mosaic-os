@@ -11,7 +11,7 @@ local dir = "/" .. fs.combine(args[1] or "/home", "")
 
 local function titleFor(path)
     local n = fs.getName(path)
-    return n ~= "" and n or "Disco"
+    return n ~= "" and (n:gsub("^%l", string.upper)) or "Disco"
 end
 
 -- Quem abre pelo registry.openFolder ja manda o titulo, mas quem chama direto (o
@@ -23,15 +23,19 @@ local f = ui.form()
 -- Ordem importa: cada ancora so enxerga widget ja adicionado, entao o rodape entra
 -- antes da grade que se estende ate ele.
 local rodape = f:add(ui.label { x = 1, bottom = 0, w = "fill",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 local view = f:add(ui.iconview { x = 1, y = 1, w = "fill", fillTo = rodape })
 
 local function refresh(onlyDraw)
     if not onlyDraw then view:setEntries(fileops.entries(dir), true) end
     local n = #(view.entries or {})
-    rodape.text = string.format(" %s  |  %d %s", strutil.ellipsis(dir, 30), n, n == 1 and "item" or "itens")
+    -- O nome inteiro do escolhido: embaixo do icone so' cabem 11 letras.
+    local sel = view:getSelected()
+    rodape.text = string.format(" %s  |  %d %s", strutil.ellipsis(sel and sel.name or dir, 30), n,
+        n == 1 and "item" or "itens")
     f.dirty = true
 end
+view.onSelect = function() refresh(true) end
 
 local ctx = { dir = dir, refresh = refresh }
 

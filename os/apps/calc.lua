@@ -146,13 +146,8 @@ end
 
 local function setMode(m)
     mode = m
-    for _, w in ipairs(f.widgets) do
-        if w.tab then w.visible = (w.tab == m) end
-    end
     for _, b in ipairs(abas) do b.alt = (b.modo ~= m) end
-    f.scroll = 0
-    f:layout()
-    f.dirty = true
+    f:showTab(m)
 end
 
 local function applyKeypad()
@@ -198,7 +193,7 @@ abas[1].onLayout = function(_, W)
 end
 
 estado = f:add(ui.label { x = 1, bottom = 1, w = "fill", text = "", tab = "conta",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 estado.onLayout = function() refreshStatus() end     -- o RAD/DEG acompanha a borda
 f:add(ui.label { x = 1, bottom = 2, text = ">", tab = "conta" })
 box = f:add(ui.textbox { x = 3, bottom = 2, w = -3, tab = "conta",
@@ -263,6 +258,22 @@ lista.onLayout = function(self, W, H)
     self.h = math.max(1, base - self.y)
 end
 
+-- Poe os grupos de campos lado a lado a partir da linha y; o que nao cabe na largura desce.
+-- Devolve a ultima linha usada.
+local function quebra(W, y, grupos)
+    local x = 1
+    for _, g in ipairs(grupos) do
+        local largura = -1
+        for _, w in ipairs(g) do largura = largura + (w.w or #w.text) + 1 end
+        if x > 1 and x + largura - 1 > W then x, y = 1, y + 1 end
+        for _, w in ipairs(g) do
+            w.x, w.y = x, y
+            x = x + (w.w or #w.text) + 1
+        end
+    end
+    return y
+end
+
 -- ---------------------------------------------------------------- aba Blocos
 
 -- Quantos sub-pixels por bloco. Um bloco de 1 ponto vira ilegivel numa forma pequena, e
@@ -271,7 +282,7 @@ local function escala(canvas, r)
     return math.max(1, math.min(math.floor(canvas.w / r.w), math.floor(canvas.h / r.d), 4))
 end
 
-local PREVIEW_TOP = 3
+local PREVIEW_TOP = 3          -- o layout da aba empurra para baixo em janela estreita
 
 -- A malha so' e' montada quando o 3D esta ligado: numa forma grande ela custa mais que o
 -- desenho, e no modo de camadas ninguem olha para ela.
@@ -375,15 +386,15 @@ do
     local nomes = {}
     for _, sh in ipairs(mcmath.shapes) do nomes[#nomes + 1] = sh.name end
 
-    f:add(ui.label { x = 1, y = 1, text = "Forma:", tab = "blocos" })
-    formaDD = f:add(ui.dropdown { x = 8, y = 1, w = 12, items = nomes, selected = 3, tab = "blocos",
+    local forma = f:add(ui.label { text = "Forma:", tab = "blocos" })
+    formaDD = f:add(ui.dropdown { w = 12, items = nomes, selected = 3, tab = "blocos",
         onChange = function() gerar() end })
-    ocoCB = f:add(ui.checkbox { x = 21, y = 1, text = "&Oco", tab = "blocos",
+    ocoCB = f:add(ui.checkbox { text = "&Oco", tab = "blocos",
         onChange = function() gerar() end })
-    f:add(ui.label { x = 29, y = 1, text = "Esp:", tab = "blocos" })
-    espBox = f:add(ui.textbox { x = 34, y = 1, w = 5, text = "1", tab = "blocos",
+    local esp = f:add(ui.label { text = "Esp:", tab = "blocos" })
+    espBox = f:add(ui.textbox { w = 5, text = "1", tab = "blocos",
         onEnter = function() gerar() end })
-    tresDCB = f:add(ui.checkbox { x = 40, y = 1, text = "&3D", tab = "blocos",
+    tresDCB = f:add(ui.checkbox { text = "&3D", tab = "blocos",
         onChange = function(_, v)
             tresD = v
             if v and not malha then montarMalha() end
@@ -392,17 +403,20 @@ do
         end })
 
     dimBox = {}
-    local x = 1
-    for _, campo in ipairs({ { "w", "L:" }, { "h", "A:" }, { "d", "P:" } }) do
-        f:add(ui.label { x = x, y = 2, text = campo[2], tab = "blocos" })
-        dimBox[campo[1]] = f:add(ui.textbox { x = x + 3, y = 2, w = 6, text = "15", tab = "blocos",
-            onEnter = function() gerar() end })
-        x = x + 10
+    local dims = {}
+    for i, campo in ipairs({ { "w", "L:" }, { "h", "A:" }, { "d", "P:" } }) do
+        dims[i] = { f:add(ui.label { text = campo[2], tab = "blocos" }),
+            f:add(ui.textbox { w = 6, text = "15", tab = "blocos", onEnter = function() gerar() end }) }
+        dimBox[campo[1]] = dims[i][2]
     end
-    f:add(ui.button { x = x + 1, y = 2, text = "&Gerar", tab = "blocos", onClick = gerar })
+    dims[4] = { f:add(ui.button { text = "&Gerar", tab = "blocos", onClick = gerar }) }
 
     estadoBlocos = f:add(ui.label { x = 1, bottom = 1, w = "fill", text = "", tab = "blocos",
-        bg = theme.taskbarBg, fg = theme.taskbarFg })
+        bg = theme.statusBg, fg = theme.statusFg })
+    estadoBlocos.onLayout = function(_, W)
+        local y = quebra(W, 1, { { forma, formaDD }, { ocoCB }, { esp, espBox }, { tresDCB } })
+        PREVIEW_TOP = quebra(W, y + 1, dims) + 1
+    end
 end
 
 -- ---------------------------------------------------------------- aba Grafico
@@ -523,7 +537,7 @@ do
     f:add(ui.button { right = 1, y = 2, text = "&Desenhar", tab = "grafico",
         onClick = function() redesenhar() end })
     estadoGraf = f:add(ui.label { x = 1, bottom = 1, w = "fill", text = "", tab = "grafico",
-        bg = theme.taskbarBg, fg = theme.taskbarFg })
+        bg = theme.statusBg, fg = theme.statusFg })
 end
 
 -- Setas andam pelo grafico, PageUp e PageDown aproximam e afastam. So' quando o foco nao
@@ -597,31 +611,37 @@ local function lerBaus()
 end
 
 do
-    f:add(ui.label { x = 1, y = 1, text = "Itens:", tab = "baus" })
-    itensBox = f:add(ui.textbox { x = 8, y = 1, w = 9, text = "1729", tab = "baus",
+    local itens = f:add(ui.label { text = "Itens:", tab = "baus" })
+    itensBox = f:add(ui.textbox { w = 9, text = "1729", tab = "baus",
         onEnter = calcBaus, onChange = calcBaus })
-    f:add(ui.label { x = 18, y = 1, text = "St:", tab = "baus" })
-    stackDD = f:add(ui.dropdown { x = 22, y = 1, w = 6, items = TAMANHOS, tab = "baus",
+    local st = f:add(ui.label { text = "St:", tab = "baus" })
+    stackDD = f:add(ui.dropdown { w = 6, items = TAMANHOS, tab = "baus",
         onChange = calcBaus })
-    f:add(ui.label { x = 29, y = 1, text = "Rec:", tab = "baus" })
+    local rec = f:add(ui.label { text = "Rec:", tab = "baus" })
     do
         local nomes = {}
         for _, c in ipairs(mcmath.containers) do nomes[#nomes + 1] = c.name end
-        contDD = f:add(ui.dropdown { x = 34, y = 1, w = 14, items = nomes, tab = "baus",
+        contDD = f:add(ui.dropdown { w = 14, items = nomes, tab = "baus",
             onChange = calcBaus })
     end
 
     resBau = f:add(ui.label { x = 1, y = 2, w = "fill", text = "", tab = "baus",
         fg = theme.accent })
 
-    f:add(ui.label { x = 1, y = 3, text = "Recip:", tab = "baus" })
+    local recip = f:add(ui.label { x = 1, y = 3, text = "Recip:", tab = "baus" })
     recBox = f:add(ui.textbox { x = 8, y = 3, w = 6, text = "3", tab = "baus",
         onEnter = calcBaus, onChange = calcBaus })
     capBau = f:add(ui.label { x = 15, y = 3, w = -30, text = "", tab = "baus" })
-    f:add(ui.button { right = 1, y = 3, text = "&Ler baus", tab = "baus", onClick = lerBaus })
+    local ler = f:add(ui.button { right = 1, y = 3, text = "&Ler baus", tab = "baus", onClick = lerBaus })
 
     estadoBaus = f:add(ui.label { x = 1, bottom = 1, w = "fill", text = "", tab = "baus",
-        bg = theme.taskbarBg, fg = theme.taskbarFg })
+        bg = theme.statusBg, fg = theme.statusFg })
+    estadoBaus.onLayout = function(_, W)
+        local y = quebra(W, 1, { { itens, itensBox }, { st, stackDD }, { rec, contDD } })
+        resBau.y = y + 1
+        recip.y, recBox.y, capBau.y, ler.y = y + 2, y + 2, y + 2, y + 2
+        listaBau.y = y + 4
+    end
     listaBau = f:add(ui.list { x = 1, y = 5, w = "fill", fillTo = estadoBaus, tab = "baus",
         items = { { nome = "clique em Ler baus para contar o que esta ligado no computador",
             n = -1 } },
@@ -693,11 +713,19 @@ do
     f:add(ui.label { x = 1, y = 1, text = "RPM:", tab = "create" })
     rpmBox = f:add(ui.textbox { x = 6, y = 1, w = 7, text = tostring(cdata.rpm), tab = "create",
         onEnter = calcCreate, onChange = calcCreate })
-    f:add(ui.label { x = 15, y = 1, text = "Engrenagens:", tab = "create" })
-    chainBox = f:add(ui.textbox { x = 28, y = 1, w = -28, text = cdata.chain, tab = "create",
+    local eng = f:add(ui.label { text = "Engrenagens:", tab = "create" })
+    chainBox = f:add(ui.textbox { w = 10, text = cdata.chain, tab = "create",
         placeholder = "8:24, 24:8", onEnter = calcCreate, onChange = calcCreate })
     resCreate = f:add(ui.label { x = 1, y = 2, w = "fill", text = "", tab = "create",
         fg = theme.accent })
+
+    chainBox.onLayout = function(self, W)
+        local cabe = W >= 40
+        eng.x, eng.y = cabe and 15 or 1, cabe and 1 or 2
+        self.x, self.y = eng.x + 13, eng.y
+        self.w = W - self.x
+        resCreate.y, listaCreate.y = eng.y + 1, eng.y + 2
+    end
 
     local barra = ui.row(f, { bottom = 2, items = {
         { text = "&Quantidade", onClick = editarQtd },
@@ -724,7 +752,7 @@ do
     barra.tab = "create"
 
     estadoCreate = f:add(ui.label { x = 1, bottom = 1, w = "fill", text = "", tab = "create",
-        bg = theme.taskbarBg, fg = theme.taskbarFg })
+        bg = theme.statusBg, fg = theme.statusFg })
     listaCreate = f:add(ui.list { x = 1, y = 3, w = "fill", fillTo = barra, tab = "create",
         items = cdata.items, render = function(it)
             local largura = (tonumber(listaCreate.w) or 40) - 1

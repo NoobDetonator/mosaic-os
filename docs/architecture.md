@@ -9,7 +9,7 @@ seconds without yielding.
 
 ```
 startup.lua      pcall(shell.run, "/os/boot.lua"), falling back to the ROM shell
-os/boot.lua      settings → theme → palette → wm.init → proc.init → desktop → daemons → proc.run()
+os/boot.lua      settings → palette → wm.init → proc.init → desktop → daemons → proc.run()
 ```
 
 `startup.lua` is deliberately tiny and defensive: if `boot.lua` throws, you land in the ROM shell

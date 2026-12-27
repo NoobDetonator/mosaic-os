@@ -342,17 +342,7 @@ function List:draw(t)
         if type(item) == "table" and item.separator then s = string.rep("-", self.w) end
         t.write(pad(s, self.w))
     end
-    if #self.items > self.h then
-        -- barra de rolagem simples na ultima coluna
-        local barH = math.max(1, math.floor(self.h * self.h / #self.items))
-        local barY = math.floor(self.scroll / math.max(1, #self.items - self.h) * (self.h - barH) + 0.5)
-        for i = 0, self.h - 1 do
-            t.setCursorPos(self.x + self.w - 1, self.y + i)
-            local on = i >= barY and i < barY + barH
-            t.setBackgroundColor(on and theme.face or theme.shadow)
-            t.write(" ")
-        end
-    end
+    draw.scrollbar(t, self.x + self.w - 1, self.y, self.h, #self.items, self.h, self.scroll)
 end
 -- Separador e cabecalho de secao existem para ler, nao para escolher.
 local function selectable(item)
@@ -442,6 +432,14 @@ function IconView:cols() return math.max(1, math.floor(self.w / self.ICON_W)) en
 function IconView:visibleRows() return math.max(1, math.floor(self.h / self.ICON_H)) end
 function IconView:rowCount() return math.ceil(#(self.entries or {}) / self:cols()) end
 function IconView:maxScroll() return math.max(0, self:rowCount() - self:visibleRows()) end
+-- Passo da grade: o que sobra de espaco vira respiro entre os icones, e a grade fica no meio.
+-- A ultima coluna nunca e' usada: e' o lugar da barra de rolagem.
+function IconView:step()
+    local cols = self:cols()
+    local dx = math.max(self.ICON_W, math.floor(self.w / cols))
+    local dy = math.min(self.ICON_H + 1, math.max(self.ICON_H, math.floor(self.h / self:visibleRows())))
+    return dx, dy, math.max(0, math.floor((self.w - (cols - 1) * dx - self.ICON_W + 1) / 2))
+end
 
 function IconView:setEntries(list, keepSelection)
     self.entries = list or {}
@@ -478,7 +476,8 @@ function IconView:slotAt(i)
     local cols = self:cols()
     local row = math.floor((i - 1) / cols) - (self.scroll or 0)
     if row < 0 or row >= self:visibleRows() then return nil end
-    return self.x + ((i - 1) % cols) * self.ICON_W, self.y + row * self.ICON_H
+    local dx, dy, off = self:step()
+    return self.x + off + ((i - 1) % cols) * dx, self.y + row * dy
 end
 
 -- x, y em coordenadas do formulario.
@@ -506,9 +505,10 @@ function IconView:draw(t)
             local sel = i == self.selected
             t.setBackgroundColor(sel and (focused and theme.selBg or theme.mutedFg) or bg)
             t.setTextColor(sel and theme.selFg or (self.fg or self.form.fg))
-            t.write(pad(e.name, self.ICON_W - 1, "center"))
+            t.write(pad(e.short or e.name, self.ICON_W - 1, "center"))
         end
     end
+    draw.scrollbar(t, self.x + self.w - 1, self.y, self.h, self:rowCount(), self:visibleRows(), self.scroll)
 end
 
 function IconView:onMouse(ev, btn, lx, ly, dir)
@@ -610,14 +610,13 @@ function Progress:draw(t)
     t.setCursorPos(self.x, self.y)
     t.setBackgroundColor(self.fg or theme.accent)
     t.write(string.rep(" ", filled))
-    t.setBackgroundColor(self.bg or theme.face)
+    t.setBackgroundColor(self.bg or theme.shadow)
     t.write(string.rep(" ", self.w - filled))
-    draw.caps(t, self.x, self.y, self.w, self.bg or theme.face, false)
     if self.label then
         local s = pad(self.label, self.w, "center")
         t.setCursorPos(self.x, self.y)
         for i = 1, #s do
-            t.setBackgroundColor(i <= filled and (self.fg or theme.accent) or (self.bg or theme.face))
+            t.setBackgroundColor(i <= filled and (self.fg or theme.accent) or (self.bg or theme.shadow))
             t.setTextColor(colors.white)
             t.write(s:sub(i, i))
         end
@@ -636,16 +635,24 @@ function Dropdown:draw(t)
     t.setCursorPos(self.x + 1, self.y)
     t.setBackgroundColor(self.bg or theme.inputBg)
     t.setTextColor(self.fg or theme.inputFg)
-    t.write(pad(self:current(), self.w - 3))
-    -- A seta e' o botao: relevo alto, e acesa quando o widget tem o foco.
-    t.setCursorPos(self.x + self.w - 2, self.y)
-    t.setBackgroundColor(focused and theme.selBg or theme.face)
-    t.setTextColor(focused and theme.selFg or theme.faceFg)
-    t.write("v")
+    t.write(pad(self:current(), self.w - 2))
     draw.caps(t, self.x, self.y, self.w, self.bg or theme.inputBg, false)
+    -- A seta (\31 e' o triangulo da fonte do CC) fecha o campo, acesa quando ele tem o foco.
+    t.setCursorPos(self.x + self.w - 1, self.y)
+    t.setBackgroundColor(focused and theme.selBg or theme.shadow)
+    t.setTextColor(theme.selFg)
+    t.write("\31")
 end
 function Dropdown:open()
-    local idx = ui.menu(self.items, self.x, self.y + 1, self.w, { render = self.render })
+    -- O y do widget e' do conteudo do form; o menu abre na TELA. Sem descontar a rolagem, a
+    -- lista aparecia longe do campo num formulario rolado.
+    local _, H = term.current().getSize()
+    local y = self.y - (self.form and not self.pinned and self.form.scroll or 0)
+    local h = math.min(#self.items, 10)
+    -- Abre para baixo; sem espaco, para cima. Nunca por cima do proprio campo.
+    local top = (y + h > H and y - h >= 1) and y - h or y + 1
+    local idx = ui.menu(self.items, self.x, top, self.w, { render = self.render,
+        selected = self.selected, bg = theme.inputBg, fg = theme.inputFg })
     if idx then
         self.selected = idx
         if self.onChange then self.onChange(self, self.items[idx], idx) end
@@ -785,6 +792,16 @@ function Form:viewHeight()
     return h
 end
 
+-- Mostra so' os widgets da aba `name`; quem nao tem `tab` fica sempre visivel.
+function Form:showTab(name)
+    for _, w in ipairs(self.widgets) do
+        if w.tab then w.visible = w.tab == name end
+    end
+    self.scroll = 0
+    self:layout()
+    self.dirty = true
+end
+
 -- Widget com `pinned = true` fica preso na tela: nao rola com o conteudo e nao
 -- conta para a altura rolavel. Serve para barra de navegacao e rodape.
 function Form:contentHeight()
@@ -837,21 +854,6 @@ function Form:focusNext(dir)
     end
 end
 
--- Barra de rolagem do form, na ultima coluna. Mesmo desenho que o ui.list usa.
-function Form:drawScrollbar(t, W, H, off)
-    local content = self:contentHeight()
-    if content <= H then return end
-    local barH = math.max(1, math.floor(H * H / content))
-    local barY = math.floor(off / math.max(1, content - H) * (H - barH) + 0.5)
-    for i = 0, H - 1 do
-        t.setCursorPos(W, i + 1)
-        -- Face sobre sombra, igual a barra da lista: com o azul de destaque a barra pesava
-        -- mais que o conteudo do formulario.
-        t.setBackgroundColor((i >= barY and i < barY + barH) and theme.face or theme.shadow)
-        t.write(" ")
-    end
-end
-
 function Form:draw()
     local t = self.term or term.current()
     local W, H = t.getSize()
@@ -876,7 +878,7 @@ function Form:draw()
             w.y = y0
         end
     end
-    self:drawScrollbar(t, W, H, off)
+    draw.scrollbar(t, W, 1, H, self:contentHeight(), H, off)
     if self.focused and self.focused.placeCursor and self.focused.visible ~= false then
         local y0 = self.focused.y
         self.focused.y = y0 - (self.focused.pinned and 0 or off)
@@ -1011,12 +1013,12 @@ function ui.dialog(opts)
     local h = math.min(opts.h or 8, ph)
     local x = opts.x or math.floor((pw - w) / 2) + 1
     local y = opts.y or math.floor((ph - h) / 2) + 1
-    -- salva o fundo
+    -- salva o fundo, com uma linha a mais em cima e embaixo: e' onde passa o fio do contorno
     local saved
     if parent.getLine then
         saved = {}
-        for i = 0, h - 1 do
-            if y + i <= ph then saved[i] = { parent.getLine(y + i) } end
+        for i = -1, h do
+            if y + i >= 1 and y + i <= ph then saved[i] = { parent.getLine(y + i) } end
         end
     end
     local win = window.create(parent, x, y, w, h, true)
@@ -1039,7 +1041,7 @@ function ui.dialog(opts)
     local prev = term.redirect(win)
     f.running = true
     while f.running do
-        if f.dirty then f:draw() end
+        if f.dirty then f:draw() draw.edge(parent, x, y, w, h) end
         local ev = pack(os.pullEvent())
         local name = ev[1]
         if name == "mouse_click" or name == "mouse_up" or name == "mouse_drag" or name == "mouse_scroll" then
@@ -1073,7 +1075,7 @@ function ui.dialog(opts)
     win.setVisible(false)
     -- restaura o fundo
     if saved then
-        for i = 0, h - 1 do
+        for i = -1, h do
             local l = saved[i]
             if l then parent.setCursorPos(1, y + i) parent.blit(l[1], l[2], l[3]) end
         end
@@ -1214,8 +1216,10 @@ function ui.menu(items, x, y, w, opts)
         x = x, y = y, w = w, h = h, closeOnOutside = true, bg = theme.dialogBg,
         build = function(f, dlg)
             local l = f:add(ui.list {
-                x = 1, y = 1, w = w, h = h, items = items, render = opts.render, activateOnClick = true,
-                bg = theme.face, fg = theme.faceFg,
+                x = 1, y = 1, w = w, h = h, items = items, activateOnClick = true,
+                -- Um espaco antes do texto: colado na borda, o menu parecia cortado.
+                render = function(it) return " " .. List.itemText(opts, it) end,
+                bg = opts.bg or theme.face, fg = opts.fg or theme.faceFg, selected = opts.selected,
                 onActivate = function(_, _, idx) dlg.close(idx) end,
             })
             f:setFocus(l)

@@ -15,6 +15,7 @@ f:add(ui.label { x = 2, y = 4, w = -2, text = "Computadores na rede:" })
 local list, status, scan, refreshRelay
 
 function refreshRelay()
+    relayLine.fg, relayLine.bg = nil, nil
     local url = settings.get("mosaic.relay.url")
     if not url or url == "" then
         relayLine.text = "Relay: nao configurado"
@@ -24,11 +25,10 @@ function refreshRelay()
         local st = mosaic.relayStatus and mosaic.relayStatus() or nil
         if st and st.connected then
             relayLine.text = "Relay: conectado"
-            relayLine.fg = colors.lime
             relayInfo.text = string.format("%s | enviados %d, recebidos %d", strutil.ellipsis(url, w - 26), st.sent, st.received)
         else
             relayLine.text = "Relay: desconectado"
-            relayLine.fg = colors.red
+            relayLine.fg, relayLine.bg = theme.errorFg, theme.errorBg
             relayInfo.text = st and tostring(st.error or "tentando reconectar...") or strutil.ellipsis(url, w - 4)
         end
     end
@@ -71,7 +71,7 @@ local bar = ui.row(f, { bottom = 0, items = {
     end },
 } })
 status = f:add(ui.label { x = 1, above = bar, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 list = f:add(ui.list {
     x = 1, y = 5, w = "fill", fillTo = status,
     render = function(p)

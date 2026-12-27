@@ -764,19 +764,19 @@ local cty = 2
 local function acao(label, cor, dica, fn)
     f:add(ui.button { x = 2, y = cty, text = label, bg = cor, fg = colors.white,
         tab = "controle", onClick = fn })
-    f:add(ui.label { x = 13, y = cty, w = w - 14, text = dica, tab = "controle",
+    f:add(ui.label { x = 13, y = cty, w = -14, text = dica, tab = "controle",
         fg = theme.mutedFg })
     cty = cty + 2
 end
 
-f:add(ui.label { x = 1, y = 1, w = w, text = " Controle do reator", tab = "controle",
+f:add(ui.label { x = 1, y = 1, w = "fill", text = " Controle do reator", tab = "controle",
     bg = theme.accent, fg = theme.accentFg })
 cty = 3
 acao("Iniciar", colors.green, "poe uraninita e liga", function() iniciar() end)
 acao("Abastecer", colors.blue, "completa tudo que falta", function() abastecer() end)
 acao("Parar", colors.red, "tira a uraninita e desliga", function() parar() end)
 
-local estadoLabel = f:add(ui.text { x = 2, y = cty, w = w - 3, h = 9, text = "", tab = "controle" })
+local estadoLabel = f:add(ui.text { x = 2, y = cty, w = -3, h = 8, text = "", tab = "controle" })
 
 -- O texto de estado explica em palavras o que as barras dizem em cor, para quem abriu o
 -- app pela primeira vez entender o que esta olhando.
@@ -810,7 +810,7 @@ end
 -- ---- aba Config
 local cy = 2
 local function section(title)
-    f:add(ui.label { x = 1, y = cy, w = w, text = " " .. title, tab = "config",
+    f:add(ui.label { x = 1, y = cy, w = "fill", text = " " .. title, tab = "config",
         bg = theme.accent, fg = theme.accentFg })
     cy = cy + 2
 end
@@ -820,24 +820,24 @@ local function field(label)
 end
 
 section("Abastecimento")
-field("Bau com os itens do reator:")
+field("Bau com os itens:")
 local invs = inventories()
 local chestNow = settings.get("mosaic.reactor.chest")
 local chestSel = 1
 for i, n in ipairs(invs) do if n == chestNow then chestSel = i end end
-local chestBox = f:add(ui.dropdown { x = 2, y = cy, w = math.min(28, w - 4), items = invs,
+local chestBox = f:add(ui.dropdown { x = 2, y = cy, w = -4, items = invs,
     selected = chestSel, tab = "config" })
 cy = cy + 1
-local chestHint = f:add(ui.label { x = 2, y = cy, w = w - 3, tab = "config",
+local chestHint = f:add(ui.label { x = 2, y = cy, w = -3, tab = "config",
     fg = colors.orange, text = "" })
 cy = cy + 2
-local autofeedBox = f:add(ui.checkbox { x = 2, y = cy, text = "Repor sozinho quando faltar",
+local autofeedBox = f:add(ui.checkbox { x = 2, y = cy, text = "Repor sozinho",
     checked = settings.get("mosaic.reactor.autofeed") == true, tab = "config" })
 cy = cy + 2
 field("Completar cada item ate:")
 local targetBox = f:add(ui.textbox { x = 2, y = cy, w = 10,
     text = tostring(settings.get("mosaic.reactor.target") or 64), tab = "config" })
-f:add(ui.label { x = 13, y = cy, w = w - 14, tab = "config", fg = theme.mutedFg,
+f:add(ui.label { x = 13, y = cy, w = -14, tab = "config", fg = theme.mutedFg,
     text = "vale para todo item do reator" })
 cy = cy + 2
 
@@ -850,7 +850,7 @@ field("Agua abaixo de (mB):")
 local waterBox = f:add(ui.textbox { x = 2, y = cy, w = 10,
     text = tostring(settings.get("mosaic.reactor.waterMin") or 500), tab = "config" })
 cy = cy + 2
-local chatCheck = f:add(ui.checkbox { x = 2, y = cy, text = "Avisar no chat do servidor",
+local chatCheck = f:add(ui.checkbox { x = 2, y = cy, text = "Avisar no chat",
     checked = settings.get("mosaic.reactor.alerts") ~= false, tab = "config" })
 cy = cy + 2
 
@@ -884,7 +884,7 @@ end })
 cy = cy + 2
 
 section("Hardware detectado")
-local hwLabel = f:add(ui.text { x = 2, y = cy, w = w - 3, h = 6, text = "", tab = "config" })
+local hwLabel = f:add(ui.text { x = 2, y = cy, w = -3, h = 6, text = "", tab = "config" })
 cy = cy + 7
 f:add(ui.button { x = 2, y = cy, text = "Reprocurar", alt = true, tab = "config", onClick = function()
     hw = powah.discover()
@@ -919,7 +919,7 @@ local function hardwareText()
 end
 
 -- ---- aba Registro
-logList = f:add(ui.list { x = 1, y = 1, w = w, h = h - 1, tab = "registro",
+logList = f:add(ui.list { x = 1, y = 1, w = "fill", h = -1, tab = "registro",
     render = function(it) return it.text end })
 
 setMode("painel")
@@ -980,10 +980,6 @@ f.onEvent = function(_, ev, id)
         end
         pararBtn.x, pararBtn.visible = x, quer
         for _, b in ipairs(nav) do b.y = h end
-        logList.w, logList.h = w, h - 1
-        hwLabel.w = w - 3
-        estadoLabel.w = w - 3
-        chestBox.w = math.min(28, w - 4)
         f.dirty = true
         return true
     end

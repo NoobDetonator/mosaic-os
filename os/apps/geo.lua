@@ -417,7 +417,7 @@ barra = ui.row(f, { bottom = 0, items = {
     { text = "A&ncora", alt = true, onClick = mudaAncora },
 } })
 status = f:add(ui.label { x = 1, above = barra, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 
 -- ---------------------------------------------------------------- eventos
 

@@ -4,8 +4,6 @@ package.path = "/os/?.lua;/os/?/init.lua;" .. package.path
 local version = require("version")
 
 -- Configuracoes persistentes (settings API da ROM, salvas em /.settings)
-settings.define("mosaic.theme", { description = "Tema visual: win95, classic ou dark", type = "string", default = "win95" })
-settings.define("mosaic.palette", { description = "Remapear as cores do CC para os tons do Win95 (volta ao normal ao sair)", type = "boolean", default = true })
 settings.define("mosaic.clock", { description = "Relogio da taskbar: real ou game", type = "string", default = "real" })
 settings.define("mosaic.relay.url", { description = "URL websocket do relay (ws://host:porta/ws/computer)", type = "string" })
 settings.define("mosaic.relay.token", { description = "Token de acesso do relay", type = "string" })
@@ -22,15 +20,17 @@ settings.define("mosaic.som.volume", { description = "Volume geral, de 0 a 3", t
 settings.define("mosaic.autostart", { description = "Programas abertos ao ligar", type = "table", default = {} })
 settings.define("mosaic.wallpaper", { description = "Imagem .nfp de fundo", type = "string" })
 settings.load()
+-- O sistema tem um tema so'. Opcao gravada por versao antiga sairia na lista do Config.
+settings.unset("mosaic.theme")
+settings.unset("mosaic.palette")
 
 local theme = require("kernel.theme")
-theme.load(settings.get("mosaic.theme"))
 
 local root = term.current()
 -- A paleta tem que vir ANTES do wm.init: o canvas fotografa a paleta do pai ao ser criado
 -- e a reempurra a cada quadro, desfazendo qualquer mudanca feita depois.
 local palette = require("kernel.palette")
-if palette.enabled() then palette.apply(root) end
+palette.apply(root)
 
 local wm = require("kernel.wm")
 wm.init(root)

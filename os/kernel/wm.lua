@@ -181,16 +181,16 @@ end
 local function drawTitle(c, p, focused)
     local bg = focused and theme.titleBg or theme.titleBgInactive
     local fg = focused and theme.titleFg or theme.titleFgInactive
-    -- Ultimas 3 colunas: minimizar, maximizar/restaurar, fechar. No Win95 esses sao botoezinhos
-    -- em relevo, com a cor da face, e nao letras soltas sobre a barra.
-    local right = wm.tiny and "_ x" or "_+x"
-    if not wm.tiny and p.maximized then right = "_-x" end
+    -- Ultimas 3 colunas: minimizar, maximizar/restaurar (triangulos da fonte do CC), fechar.
+    -- Cada um na sua cor: tres letras seguidas no mesmo cinza pareciam uma palavra.
+    local right = "_" .. (wm.tiny and " " or p.maximized and "\31" or "\30") .. "x"
     local titleW = math.max(0, p.w - #right - 1)
     local text = (" " .. pad(p.title or "", titleW) .. right):sub(1, p.w)
 
     local titlePart = #text - #right
-    local fgs = string.rep(colors.toBlit(fg), titlePart) .. string.rep(colors.toBlit(theme.faceFg), #right)
-    local bgs = string.rep(colors.toBlit(bg), titlePart) .. string.rep(colors.toBlit(theme.face), #right)
+    local fgs = string.rep(colors.toBlit(fg), titlePart) .. string.rep(colors.toBlit(theme.faceFg), 2) .. colors.toBlit(theme.errorFg)
+    local bgs = string.rep(colors.toBlit(bg), titlePart) .. string.rep(colors.toBlit(theme.face), 2)
+        .. colors.toBlit(theme.errorBg)
     fgs, bgs = fgs:sub(1, #text), bgs:sub(1, #text)
     c.setCursorPos(p.x, p.y)
     c.blit(text, fgs, bgs)
@@ -317,40 +317,6 @@ end
 -- Seta cheia. Se a fonte do jogo nao trouxer esse caractere, troque por "+".
 wm.POINTER_CHAR = string.char(16)
 
--- Sombra da janela, em MEIA celula.
---
--- Celula inteira dava 6 pixels de sombra numa tela de 306: uma tarja preta, nao uma sombra.
--- Com os caracteres de teletexto ela cai para 3 pixels na lateral e 3 na base. O resto da
--- celula fica com a cor do que ja estava desenhado ali, lida do proprio canvas, para a sombra
--- nao abrir um buraco quando cai em cima de outra janela.
---
--- Fica dentro do mesmo laco do compositor, entao janela de cima cobre a sombra da de baixo
--- sem precisar de z-order proprio.
-local HALF_LEFT = string.char(128 + 1 + 4 + 16)   -- metade esquerda acesa
-local THIRD_TOP = string.char(128 + 1 + 2)        -- terco de cima aceso
-
-local function drawShadow(c, p)
-    local bottom = p.y + (p.chrome and 1 or 0) + p.h - 1
-    local maxY = wm.H - 1   -- nunca invade a taskbar
-    local shadow = colors.toBlit(theme.shadowBg)
-
-    local sx = p.x + p.w
-    if sx <= wm.W then
-        for y = p.y + 1, math.min(bottom + 1, maxY) do
-            local _, _, bg = c.getLine(y)
-            c.setCursorPos(sx, y)
-            c.blit(HALF_LEFT, shadow, bg:sub(sx, sx))
-        end
-    end
-
-    local n = math.min(p.w, wm.W - p.x)
-    if bottom + 1 <= maxY and n > 0 then
-        local _, _, bg = c.getLine(bottom + 1)
-        c.setCursorPos(p.x + 1, bottom + 1)
-        c.blit(string.rep(THIRD_TOP, n), string.rep(shadow, n), bg:sub(p.x + 1, p.x + n))
-    end
-end
-
 function wm.render(procs, focus)
     local c = canvas
     c.setBackgroundColor(theme.desktopBg)
@@ -359,12 +325,12 @@ function wm.render(procs, focus)
     -- `p.monitor` = o app esta desenhando numa parede, e o terminal dele nao e' mais a
     -- janela. Compor a janela aqui mostraria o ultimo quadro dela, congelado.
     local function desenha(p)
-        -- Sem sombra na area de trabalho (e' o fundo) nem em tela pequena, onde
-        -- cada coluna conta.
-        if not p.bottom and not wm.tiny then drawShadow(c, p) end
         if p.chrome then drawTitle(c, p, p == focus) end
         p.win.setVisible(true)
         p.win.setVisible(false)
+        if not p.bottom and not wm.tiny then
+            draw.edge(c, p.x, p.y, p.w, p.h + (p.chrome and 1 or 0), wm.H - 1)
+        end
     end
     local function visivel(p)
         return p.win and not p.minimized and not p.hidden and not p.monitor

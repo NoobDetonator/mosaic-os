@@ -44,7 +44,7 @@ local bar = ui.row(f, { bottom = 0, items = {
     { text = "A&tualizar", alt = true, onClick = function() refresh() end },
 } })
 preview = f:add(ui.label { x = 1, above = bar, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 list = f:add(ui.list { x = 1, y = 1, w = "fill", fillTo = preview,
     render = function(n) return " " .. n end })
 

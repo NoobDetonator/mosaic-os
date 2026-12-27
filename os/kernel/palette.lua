@@ -84,8 +84,4 @@ function palette.restoreSlots(t, map, base)
     return true
 end
 
-function palette.enabled()
-    return settings.get("mosaic.palette") ~= false
-end
-
 return palette

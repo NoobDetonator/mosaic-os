@@ -48,11 +48,11 @@ voce mata um programa travado.
 
 ## Config
 
-Nome do computador, tema (claro ou escuro), relogio da taskbar (hora
-real ou hora do jogo), relay, rede e papel de parede.
+Os assuntos ficam na lista da esquerda: Geral (nome do computador,
+relogio da barra e papel de parede), Som, Relay, Rede e Cluster.
 
-O botao Ver todas as opcoes lista tudo que comeca com mosaic. e deixa
-editar na mao. A tela rola: use a roda do mouse.
+Em Avancado, o botao Ver todas lista tudo que comeca com mosaic. e
+deixa editar na mao.
 
 ## Notas e Relogio
 

@@ -7,6 +7,7 @@ local fsx = require("lib.fsx")
 
 local registry = {}
 
+-- `short` e' o nome embaixo do icone, quando o inteiro nao cabe nas 11 colunas dele.
 -- `desktop = true` quer dizer "semear o atalho na area de trabalho"; o resto vai para Programas.
 registry.builtin = {
     { id = "terminal", name = "Terminal", icon = ">_", color = colors.black, desktop = true, action = "shell" },
@@ -26,7 +27,7 @@ registry.builtin = {
     -- Janela grande: pagina de texto com 30 colunas nao se le, e a quebra de linha e' feita
     -- pela largura da janela.
     { id = "browser", name = "Navegador", icon = "Wb", color = colors.lightBlue, path = "/os/apps/browser.lua", w = 48, h = 16 },
-    { id = "remote", name = "Controle remoto", icon = "Rm", color = colors.magenta, path = "/os/apps/remote.lua" },
+    { id = "remote", name = "Controle remoto", short = "Remoto", icon = "Rm", color = colors.magenta, path = "/os/apps/remote.lua" },
     -- 66 de largura NAO e' capricho: e' o que a linha inteira mede (marca, id, nome, tipo,
     -- versao, estado, combustivel). Abaixo de 64 o app corta para o layout curto e a versao
     -- e o combustivel somem - foi o que aconteceu quando isto estava em 52.
@@ -38,7 +39,7 @@ registry.builtin = {
     { id = "geo", name = "Prospeccao", icon = "Ge", color = colors.lime, path = "/os/apps/geo.lua", w = 56, h = 18 },
     { id = "cluster", name = "Cluster", icon = "Cl", color = colors.cyan, path = "/os/apps/cluster.lua", w = 66, h = 18 },
     { id = "reactor", name = "Reator", icon = "Re", color = colors.red, path = "/os/apps/reactor.lua" },
-    { id = "pkg", name = "Atualizar OS", icon = "Up", color = colors.brown, path = "/os/apps/pkg.lua" },
+    { id = "pkg", name = "Atualizar OS", short = "Atualizar", icon = "Up", color = colors.brown, path = "/os/apps/pkg.lua" },
     { id = "paint", name = "Paint", icon = "Pt", color = colors.pink, path = "/rom/programs/fun/advanced/paint.lua", args = { "/home/desenho.nfp" } },
     { id = "lua", name = "Lua REPL", icon = "Lu", color = colors.lightGray, path = "/rom/programs/lua.lua" },
 }
@@ -96,13 +97,13 @@ function registry.openFolder(path)
     local clean = "/" .. fs.combine(path, "")
     local name = fs.getName(clean)
     -- A janela padrao e 70% da tela, e a grade e 12x5 por icone: a pasta Programas abria
-    -- mostrando 4 dos 12 programas. Este tamanho da 4 colunas por 3 linhas, os mesmos 12
-    -- lugares em 51x19 e em 80x30.
+    -- mostrando 4 dos 12 programas. Este tamanho da 4 colunas por 3 linhas em 51x19 e em
+    -- 80x30; na tela maior sobra uma linha de respiro entre os icones.
     local W, H = mosaic.screenSize()
     return mosaic.launchWith({
         title = name ~= "" and name or "Disco",
         w = math.max(26, math.min(W - 2, 50)),
-        h = math.max(11, math.min(H - 3, 16)),
+        h = math.max(11, math.min(H - 3, 19)),
     }, registry.FOLDER_APP, clean)
 end
 

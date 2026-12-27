@@ -87,14 +87,10 @@ qualquer canto da tela sem tirar a mao do teclado.
 
 ## Aparencia
 
-Em Config voce escolhe o tema: win95 (o padrao), classic (as cores
-originais do CC) ou dark.
-
-O tema win95 remapeia algumas das 16 cores do CC para os tons do
-Windows 95. Isso vale para o computador inteiro, entao programas da ROM
-como o paint aparecem com essas cores enquanto o Mosaic estiver
-rodando. Ao sair pelo menu Iniciar as cores voltam ao normal. Se
-preferir nao mexer nas cores, desligue a opcao de paleta em Config.
+O sistema tem um visual so, com as cores do Windows 95. Para isso ele
+remapeia algumas das 16 cores do CC, entao programas da ROM como o
+paint aparecem com essas cores enquanto o Mosaic estiver rodando. Ao
+sair pelo menu Iniciar as cores voltam ao normal.
 
 ## Se alguma coisa travar
 

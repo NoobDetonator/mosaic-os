@@ -77,7 +77,7 @@ local bar = ui.row(f, { bottom = 0, items = {
     end },
 } })
 info = f:add(ui.label { x = 1, above = bar, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 list = f:add(ui.list {
     x = 1, y = 1, w = "fill", fillTo = info,
     render = function(it) return string.format(" %-22s %s", strutil.ellipsis(it.name, 22), it.type) end,

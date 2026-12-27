@@ -37,7 +37,7 @@ os/boot.lua        -> settings, package.path, wm.init(term.current()), proc.init
 os/kernel/proc.lua -> scheduler: spawn/launch/resume/kill/terminate/setFocus/raise/list/step/run; multishell-compat
 os/kernel/wm.lua   -> canvas offscreen (window.create(root,1,1,W,H,false)), z-order, hitTest, drag/resize, taskbar, screenshot
 os/kernel/ui.lua   -> widgets (form/label/button/textbox/list/checkbox/dropdown/progress) + msgbox/confirm/prompt modais
-os/kernel/theme.lua-> cores nomeadas
+os/kernel/theme.lua-> cores nomeadas; um tema só, de propósito (não há `theme.load` nem opção de tema)
 os/lib/*           -> audio (alto-falante, sons, DFPWM), chart, clip, cluster (papel/grupo/tabela de nos),
                       create, expr, fileops, fsx, geo + geo3d (Geo Scanner), hal (periféricos), httpx,
                       icons (.nfp 12x12), log, mcmath, mesh + three + shade (3D), netx (rednet + assinatura),
@@ -89,6 +89,13 @@ Fatos do kernel que não são óbvios:
   widget `ui.iconview` (grade, seleção, teclado, rolagem por linha, `onActivate`/`onContext`/`onEmpty`), o
   mesmo das janelas de pasta (`apps/folder.lua`). As ações e os dois menus de contexto vivem em `lib/fileops`:
   app nenhum deve ter a própria cópia — o `files.lua` tinha, e ela divergiu antes de ser removida.
+- **Janela não tem sombra.** `draw.edge` põe um fio só onde a janela encosta em outra da **mesma cor**, e só
+  em célula vazia: a primeira versão apagava o "x" da janela de trás.
+- **O `y` de um widget é do conteúdo do form, não da tela.** Quem abre menu ou diálogo a partir de um widget
+  desconta `form.scroll` (menos se for `pinned`), como o `Dropdown:open`. Sem isso a lista do Config abria no pé da tela.
+- **Aviso e erro são fundo colorido (`toastBg`, `errorBg`), nunca letra colorida**: laranja, lima ou vermelho
+  escritos sobre a face cinza não se leem.
+- **Aba se troca com `Form:showTab(nome)`** e `tab = "nome"` no widget. O `tools/layout.js` passa por todas as abas.
 - **Ícone abre com clique DUPLO**, simples só seleciona. Sem isso não dá para escolher um ícone para renomear
   ou apagar sem abrir o programa junto.
 - **Atalho é `.lnk`**: uma tabela Lua serializada (`fsx.readTable`/`writeTable`) com `app` (id do registry),

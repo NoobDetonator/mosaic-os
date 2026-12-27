@@ -14,7 +14,7 @@ local f = ui.form()
 local pathLabel = f:add(ui.label { x = 1, y = 1, w = "fill", text = "",
     bg = theme.inputBg, fg = theme.inputFg })
 local status = f:add(ui.label { x = 1, bottom = 0, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 
 local list, refresh, open
 

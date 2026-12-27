@@ -65,8 +65,8 @@ f.onDraw = function(_, t)
         t.write(strutil.pad(l and l.text or "", w))
     end
     t.setCursorPos(1, h)
-    t.setBackgroundColor(theme.taskbarBg)
-    t.setTextColor(theme.taskbarFg)
+    t.setBackgroundColor(theme.statusBg)
+    t.setTextColor(theme.statusFg)
     local pos = #lines > 0 and math.floor(scroll / math.max(1, #lines - (h - 2)) * 100) or 0
     t.write(strutil.pad(" setas rolam | Backspace volta ao indice | " .. math.min(100, pos) .. "%", w))
 end

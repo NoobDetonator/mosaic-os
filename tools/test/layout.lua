@@ -57,7 +57,7 @@ local function confere(app, tam, f, W, H)
     for i = 1, #alvos do
         for j = i + 1, #alvos do
             local a, b = alvos[i], alvos[j]
-            if (a.pinned or false) == (b.pinned or false)
+            if ((a.pinned or false) == (b.pinned or false) or f:contentHeight() <= H)
                 and a.x < b.x + (b.w or 1) and b.x < a.x + (a.w or 1)
                 and a.y < b.y + (b.h or 1) and b.y < a.y + (a.h or 1) then
                 acha(app, tam, nomeDe(a) .. " em cima de " .. nomeDe(b))
@@ -93,7 +93,24 @@ for _, app in ipairs(registry.all()) do
                 acha(app.id, modo, "morreu ao abrir")
             else
                 for _, f in ipairs(forms) do
-                    if not f.term then confere(app.id, tam, f, p.w, p.h) end
+                    if not f.term then
+                        -- App com abas: confere uma por uma, senao so' a primeira era medida.
+                        local abas = {}
+                        for _, w in ipairs(f.widgets) do
+                            if w.tab and not abas[w.tab] then
+                                abas[w.tab] = true
+                                abas[#abas + 1] = w.tab
+                            end
+                        end
+                        if #abas == 0 then confere(app.id, tam, f, p.w, p.h) end
+                        -- O layout mede o terminal atual, e aqui fora ele e' a tela inteira.
+                        local tela = term.redirect(p.term)
+                        for _, a in ipairs(abas) do
+                            f:showTab(a)
+                            confere(app.id .. "/" .. a, tam, f, p.w, p.h)
+                        end
+                        term.redirect(tela)
+                    end
                 end
                 if fotos then
                     fotos.write("=== " .. app.id .. " " .. modo .. " " .. tam .. "\n" .. wm.screenshotText() .. "\n")

@@ -100,6 +100,64 @@ function draw.etched(t, x, y, w, h, face, title)
     end
 end
 
+-- Barra de rolagem de uma coluna: `total` itens, `visible` deles na tela, a partir de `pos`.
+function draw.scrollbar(t, x, y, h, total, visible, pos)
+    if total <= visible then return end
+    local barH = math.max(1, math.floor(h * visible / total))
+    local barY = math.floor(pos / (total - visible) * (h - barH) + 0.5)
+    for i = 0, h - 1 do
+        t.setCursorPos(x, y + i)
+        t.setBackgroundColor((i >= barY and i < barY + barH) and theme.face or theme.shadow)
+        t.write(" ")
+    end
+end
+
+-- Fio em volta de uma janela ou menu, e so' onde ele encosta em algo da MESMA cor. Sobre a area
+-- de trabalho nao ha fio nenhum; janela cinza em cima de janela cinza ganha o fio, porque sem
+-- ele as duas viram uma mancha so'. Usa as celulas de fora, para nao roubar coluna do programa,
+-- e so' as vazias: letra da janela de tras fica inteira.
+local THIRD_TOP = string.char(128 + 1 + 2)          -- terco de cima aceso
+local THIRD_LOW = string.char(128 + 1 + 2 + 4 + 8)  -- so' o terco de baixo e' fundo
+
+function draw.edge(t, x, y, w, h, maxY)
+    if not t.getLine then return end                -- monitor nao diz o que tem na tela
+    local W, H = t.getSize()
+    H = math.min(H, maxY or H)
+    local line = colors.toBlit(theme.shadow)
+    local r, l = x + w, x - 1
+    for py = math.max(1, y), math.min(y + h - 1, H) do
+        local text, _, bg = t.getLine(py)
+        local c = bg:sub(r, r)
+        if r > 1 and r <= W and c == bg:sub(r - 1, r - 1) and text:sub(r, r) == " " then
+            t.setCursorPos(r, py)
+            t.blit(draw.HALF, line, c)
+        end
+        c = bg:sub(l, l)
+        if l >= 1 and c == bg:sub(x, x) and text:sub(l, l) == " " then
+            t.setCursorPos(l, py)
+            t.blit(draw.HALF, c, line)
+        end
+    end
+    local x1, x2 = math.max(1, x), math.min(W, x + w - 1)
+    local function horizontal(outer, inner, char, inverted)
+        if outer < 1 or outer > H or inner < 1 or inner > H then return end
+        local text, fg, bg = t.getLine(outer)
+        local _, _, own = t.getLine(inner)
+        local a, b, c = {}, {}, {}
+        for i = x1, x2 do
+            local k = bg:sub(i, i)
+            local same = k == own:sub(i, i) and text:sub(i, i) == " "
+            a[#a + 1] = same and char or text:sub(i, i)
+            b[#b + 1] = same and (inverted and k or line) or fg:sub(i, i)
+            c[#c + 1] = same and inverted and line or k
+        end
+        t.setCursorPos(x1, outer)
+        t.blit(table.concat(a), table.concat(b), table.concat(c))
+    end
+    horizontal(y - 1, y, THIRD_LOW, true)
+    horizontal(y + h, y + h - 1, THIRD_TOP, false)
+end
+
 -- Self-check: roda com `require("kernel.draw").demo()`.
 function draw.demo()
     assert(#draw.HALF == 1, "HALF tem que ser um caractere so")

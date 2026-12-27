@@ -107,16 +107,16 @@ check(safe and failing.dead,"falha de log nao escapa do scheduler")
 local realForm,realMenu,realPrompt=ui.form,ui.menu,ui.prompt
 local form,prompt
 ui.form=function(opts) local f=realForm(opts);f.run=function() end;form=f;return f end
-settings.define("mosaic.theme",{type="string",default="win95"})
+settings.define("mosaic.clock",{type="string",default="real"})
 ui.menu=function() return 1 end
 ui.prompt=function(label) prompt=label;return nil end
 os.run(setmetatable({},{__index=_G}),"/os/apps/settings.lua")
 local expected
 for _,name in ipairs(settings.getNames()) do if name:match("^mosaic%.") then expected=name;break end end
-for _,w in ipairs(form.widgets) do if w.text=="Ver &todas as opcoes" then w.onClick();break end end
+for _,w in ipairs(form.widgets) do if w.text=="&Ver todas" then w.onClick();break end end
 check(prompt==expected..":","configuracao filtrada edita chave certa")
 form:layout(51,17)
-for _,w in ipairs(form.widgets) do if w.x==17 and w.onChange then check(w.x+w.w-1<=51,"campo de rede cabe na janela") end end
+for _,w in ipairs(form.widgets) do if w.tab=="rede" and w.onChange then check(w.x+w.w-1<=51,"campo de rede cabe na janela") end end
 ui.menu,ui.prompt=realMenu,realPrompt
 os.run(setmetatable({},{__index=_G}),"/os/apps/help.lua")
 for _,w in ipairs(form.widgets) do

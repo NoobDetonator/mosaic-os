@@ -9,7 +9,7 @@ que ja cria e abre no editor.
 Dentro de um programa do Mosaic existe a tabela global mosaic:
 
 - mosaic.ui       o toolkit de janelas
-- mosaic.theme    as cores do tema atual
+- mosaic.theme    as cores do sistema
 - mosaic.lib(n)   carrega uma biblioteca de /os/lib
 - mosaic.notify   mostra um aviso na tela
 - mosaic.version  nome e versao do sistema

@@ -17,13 +17,13 @@ end
 
 local f = ui.form()
 
-local titulo = f:add(ui.label { x = 1, y = 1, w = "fill", text = "" })
-local autor = f:add(ui.label { x = 1, y = 2, w = "fill", text = "", fg = theme.mutedFg })
-local barraTempo = f:add(ui.progress { x = 1, y = 3, w = -12, value = 0, max = 1 })
+local titulo = f:add(ui.label { x = 2, y = 1, w = -2, text = "" })
+local autor = f:add(ui.label { x = 2, y = 2, w = -2, text = "", fg = theme.mutedFg })
+local barraTempo = f:add(ui.progress { x = 2, y = 3, w = -14, value = 0, max = 1 })
 -- `right = 0` e nao `x = -11`: x NAO e' chave de ancoragem, e um x negativo desenha fora da
 -- tela em silencio.
 local relogio = f:add(ui.label { right = 0, y = 3, w = 11, text = "", fg = theme.mutedFg })
-local recado = f:add(ui.label { x = 1, y = 4, w = "fill", text = "", fg = theme.mutedFg })
+local recado = f:add(ui.label { x = 2, y = 4, w = -2, text = "", fg = theme.mutedFg })
 
 local botoes = ui.row(f, { bottom = 0, items = {
     { text = "&Tocar", onClick = function() cmd("play") end },

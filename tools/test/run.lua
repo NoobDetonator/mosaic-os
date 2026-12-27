@@ -432,43 +432,62 @@ fixo.onClick = function() fixoClicado = true end
 sf:handle("mouse_click", 1, 13, 5)          -- linha 5 da TELA, com o form rolado em 7
 check(fixoClicado, "clique no widget preso nao chegou nele")
 
--- 15. Sombra da janela: coluna a direita e linha embaixo, sem invadir a taskbar
-for _, q in ipairs(proc.list()) do
+-- 15. Janela nao tem sombra: sobre a area de trabalho, nada muda fora dela. O fio de contorno so'
+-- existe onde ela encosta em outra da mesma cor, e nunca por cima de letra.
+-- Copia: proc.list() e' a tabela viva, e fechar durante o laco pularia o vizinho.
+for _, q in ipairs({ table.unpack(proc.list()) }) do
     if not q.bottom and not q.hidden then proc.kill(q) end
 end
 pump()
-local sh = colors.toBlit(theme.shadowBg)
-local hs = fs.open("/sombra.lua", "w")
-hs.write('os.pullEvent("key")\n')
+local hs = fs.open("/contorno.lua", "w")
+hs.write('term.setCursorPos(1, 5) term.write(("X"):rep(40)) os.pullEvent("key")\n')
 hs.close()
-local sombra = proc.launch("/sombra.lua", {}, { title = "Sombra", x = 3, y = 3, w = 10, h = 4 })
-pump()
-check(not sombra.dead, "processo da sombra morreu")
--- titulo na linha 3, cliente 4..7; sombra na coluna 13 (linhas 4..8) e na linha 8 (col 4..13).
--- A sombra e meia celula: a cor dela esta na FRENTE de um caractere de teletexto, e o fundo
--- guarda o que ja estava desenhado atras.
-local function fgAt(y, x1, x2)
-    local _, fg = wm.canvas.getLine(y)
-    return fg:sub(x1, x2 or x1)
+local function linha(y)
+    local text, fg, bg = wm.canvas.getLine(y)
+    return { text = text, fg = fg, bg = bg }
 end
-local function charAt(y, x)
-    local text = wm.canvas.getLine(y)
-    return text:sub(x, x)
+local antes = {}
+for y = 1, wm.H - 1 do antes[y] = linha(y) end
+local tras = proc.launch("/contorno.lua", {}, { title = "Tras", x = 3, y = 3, w = 30, h = 9 })
+pump()
+check(not tras.dead, "processo do contorno morreu")
+for y = 1, wm.H - 1 do
+    local l = linha(y)
+    local dentro = y >= 3 and y <= 12
+    local x = dentro and 33 or 1
+    check(l.text:sub(x) == antes[y].text:sub(x) and l.bg:sub(x) == antes[y].bg:sub(x),
+        "a janela desenhou fora dela na linha " .. y)
 end
-check(fgAt(4, 13) == sh, "sem sombra a direita da janela: " .. fgAt(4, 13))
-check(charAt(4, 13):byte() >= 128, "a sombra da direita nao usou meia celula")
-check(fgAt(8, 4, 13) == string.rep(sh, 10), "sem sombra embaixo da janela: " .. fgAt(8, 4, 13))
-check(charAt(8, 4):byte() >= 128, "a sombra de baixo nao usou terco de celula")
-check(fgAt(3, 13) ~= sh, "sombra subiu ate a linha do titulo")
-check(fgAt(4, 14) ~= sh, "sombra passou de uma coluna")
-proc.kill(sombra)
+-- Conteudo de "Tras" comeca na linha 4, entao os X estao na 8; "Frente" ocupa 6..10, colunas 8..17.
+local frente = proc.launch("/contorno.lua", {}, { title = "Frente", x = 8, y = 6, w = 10, h = 4 })
 pump()
--- Janela colada na base nao pode pintar sombra na taskbar
-local rente = proc.launch("/sombra.lua", {}, { title = "Rente", x = 3, y = wm.H - 3, w = 10, h = 2 })
+local fio = colors.toBlit(theme.shadow)
+check(linha(7).fg:sub(18, 18) == fio and linha(7).text:sub(18, 18):byte() >= 128,
+    "janela sobre outra da mesma cor ficou sem contorno")
+check(linha(8).text:sub(18, 18) == "X", "o contorno apagou letra da janela de tras")
+proc.kill(frente)
+proc.kill(tras)
 pump()
-check(fgAt(wm.H, 4, 13) ~= string.rep(sh, 10), "sombra invadiu a taskbar")
-proc.kill(rente)
-pump()
+
+-- 15b. A lista do dropdown abre colada no campo, mesmo com o form rolado (abria la' embaixo).
+do
+    local ui = require("kernel.ui")
+    local menuReal, abriu = ui.menu, nil
+    ui.menu = function(_, _, y) abriu = y end
+    local df = ui.form()
+    local _, H = term.getSize()
+    local campo = df:add(ui.dropdown { x = 2, y = 25, w = 10, items = { "no", "mestre" } })
+    df.scroll = 20
+    campo:open()
+    check(abriu == 6, "form rolado: a lista abriu na linha " .. tostring(abriu) .. ", e o campo esta na 5")
+    df.scroll = 25 - H
+    campo:open()
+    check(abriu == H - 2, "sem espaco embaixo a lista tem de abrir acima do campo: " .. tostring(abriu))
+    campo.pinned, campo.y, df.scroll = true, 5, 20
+    campo:open()
+    check(abriu == 6, "campo preso nao rola: a lista abriu na linha " .. tostring(abriu))
+    ui.menu = menuReal
+end
 
 -- 14. Navegacao por teclado
 local ui = require("kernel.ui")

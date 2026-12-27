@@ -10,9 +10,10 @@ local cluster = mosaic.lib("cluster")
 local f = ui.form()
 local linhaPos, linhaComb, linhaRede, recado, barra
 
-local function diz(texto, cor)
+local function diz(texto, fundo)
     recado.text = texto or ""
-    recado.fg = cor or theme.mutedFg
+    recado.bg = fundo
+    recado.fg = fundo == theme.errorBg and theme.errorFg or fundo and theme.toastFg or theme.mutedFg
     f.dirty = true
 end
 
@@ -29,7 +30,7 @@ local function atualiza()
     -- "assumida" e nao "certa" e' informacao, nao detalhe: uma posicao vinda so' de conta
     -- propria pode ter escorregado se alguem empurrou a turtle ou ela renasceu fora do lugar.
     linhaPos.text = string.format("x=%d y=%d z=%d  olhando %s", p.x, p.y, p.z, p.olhando)
-    linhaPos.fg = p.certa and theme.fg or colors.orange
+    linhaPos.bg = not p.certa and theme.toastBg or nil
 
     local c = tx.combustivel()
     local comb = (c == -1) and "sem limite" or tostring(c or "?")
@@ -50,14 +51,14 @@ linhaRede = f:add(ui.label { x = 2, y = 3, w = -2, text = "", fg = theme.mutedFg
 -- ---------------------------------------------------------------- acoes
 
 local function descobre()
-    diz("Descobrindo: vou dar um passo e voltar...", colors.orange)
+    diz("Descobrindo: vou dar um passo e voltar...", theme.toastBg)
     f:draw()
     local ok, resultado = tx.descobre()
     if ok then
-        diz("Achei: olhando " .. tostring(resultado), colors.lime)
+        diz("Achei: olhando " .. tostring(resultado))
     else
         -- Sem GPS e' o caso comum, e o recado tem de dizer o que fazer em vez de so' falhar.
-        diz(tostring(resultado), colors.red)
+        diz(tostring(resultado), theme.errorBg)
     end
     atualiza()
 end
@@ -69,26 +70,26 @@ local function ancora()
     if not texto then return end
     local x, y, z, olhando = texto:match("^%s*(-?%d+)%s+(-?%d+)%s+(-?%d+)%s+(%a+)%s*$")
     if not x then
-        diz("Escreva assim: 10 64 -3 norte", colors.red)
+        diz("Escreva assim: 10 64 -3 norte", theme.errorBg)
         return
     end
     local valido = false
     for _, nome in ipairs(tx.OLHARES) do if nome == olhando then valido = true end end
     if not valido then
-        diz("Olhar tem de ser: " .. table.concat(tx.OLHARES, ", "), colors.red)
+        diz("Olhar tem de ser: " .. table.concat(tx.OLHARES, ", "), theme.errorBg)
         return
     end
     tx.define(tonumber(x), tonumber(y), tonumber(z), olhando)
-    diz("Ancorada.", colors.lime)
+    diz("Ancorada.")
     atualiza()
 end
 
 local function abastece()
     local antes = tx.combustivel()
-    if antes == -1 then diz("O servidor desligou o consumo: nao precisa.", theme.mutedFg) return end
+    if antes == -1 then diz("O servidor desligou o consumo: nao precisa.") return end
     local subiu = tx.abastece()
-    if subiu > 0 then diz("Subiu " .. subiu .. " de combustivel.", colors.lime)
-    else diz("Nada nos slots serve de combustivel.", colors.orange) end
+    if subiu > 0 then diz("Subiu " .. subiu .. " de combustivel.")
+    else diz("Nada nos slots serve de combustivel.", theme.toastBg) end
     atualiza()
 end
 
@@ -98,7 +99,7 @@ barra = ui.row(f, { bottom = 0, items = {
     { text = "A&bastecer", alt = true, onClick = abastece },
 } })
 recado = f:add(ui.label { x = 1, above = barra, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 -- Dica logo acima do recado: sem ela ninguem descobre que da' para dirigir pelo teclado, e
 -- num painel de turtle andar e' a coisa mais util que existe.
 f:add(ui.label { x = 2, above = recado, w = -2,
@@ -120,9 +121,9 @@ f.onEvent = function(_, ev, a)
     if ev == "key" then
         local acao = TECLAS[a]
         if not acao then return end
-        if not tx.existe() then diz("Nao sou uma turtle.", colors.red) return true end
+        if not tx.existe() then diz("Nao sou uma turtle.", theme.errorBg) return true end
         local ok, motivo = tx[acao[1]](acao[2])
-        if ok then diz("") else diz(tostring(motivo), colors.red) end
+        if ok then diz("") else diz(tostring(motivo), theme.errorBg) end
         atualiza()
         return true
     end

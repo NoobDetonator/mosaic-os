@@ -12,12 +12,16 @@ local fileops = {}
 fileops.DESKTOP_DIR = registry.DESKTOP_DIR
 
 -- Entradas de uma pasta prontas para o ui.iconview ou para uma lista.
+local short = {}
+for _, a in ipairs(registry.builtin) do short[a.name] = a.short end
+
 function fileops.entries(dir)
     local out = {}
     for _, it in ipairs(fsx.listDetailed(dir)) do
         local spec = shortcut.read(it.path)
+        local name = shortcut.displayName(it.path, spec)
         out[#out + 1] = {
-            name = shortcut.displayName(it.path, spec),
+            name = name, short = spec and short[name],
             icon = shortcut.iconFor(it.path, it.isDir, spec),
             path = it.path, isDir = it.isDir, size = it.size, readOnly = it.readOnly, spec = spec,
         }

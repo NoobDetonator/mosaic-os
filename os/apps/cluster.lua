@@ -100,16 +100,15 @@ local function atualiza()
     end
     lista:setItems(itens, true)
 
+    recado.fg = aviso and theme.toastFg or theme.mutedFg
+    recado.bg = aviso and theme.toastBg or nil
     if aviso then
         recado.text = aviso
-        recado.fg = colors.orange
     elseif #nos == 0 then
-        recado.fg = theme.mutedFg
         recado.text = papel == "mestre"
             and "Nenhum no ainda. Eles aparecem em ate 5s."
             or "Este e' um no. A frota aparece no mestre."
     else
-        recado.fg = theme.mutedFg
         recado.text = ""
     end
     status.text = string.format(" %d no(s), %d no ar | %s", #nos, noAr,
@@ -415,7 +414,7 @@ barra = ui.row(f, { bottom = 0, items = {
     end },
 } })
 status = f:add(ui.label { x = 1, above = barra, w = "fill", text = "",
-    bg = theme.taskbarBg, fg = theme.taskbarFg })
+    bg = theme.statusBg, fg = theme.statusFg })
 lista = f:add(ui.list { x = 1, y = 3, w = "fill", fillTo = status, items = {},
     onActivate = function(_, item) acoes(item and item.no) end })
 
